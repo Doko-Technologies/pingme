@@ -1,0 +1,24 @@
+name: macOS
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test-and-build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - run: xcrun swift test --build-system native --disable-xctest
+      - name: Verify build excludes local OAuth files
+        run: |
+          printf '%s\n' '{"synthetic_test_marker":true}' > credentials.json
+          ./mac/build.sh
+          app=dist/PingMe.app
+          plutil -lint "$app/Contents/Info.plist"
+          codesign --verify --strict "$app"
+          test "$(find "$app/Contents/Resources" -type f -print)" = "$app/Contents/Resources/rules.json"
+          test -z "$(find "$app" -iname '*credential*' -o -iname '*token*.json')"
