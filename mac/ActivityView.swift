@@ -16,6 +16,7 @@ private final class ActivityFilter: ObservableObject {
 struct ActivityView: View {
     @ObservedObject var watcher: Watcher
     @StateObject private var filter = ActivityFilter()
+    @Environment(\.pingTheme) private var theme
 
     private var visibleEntries: [ScanState.ActivityEntry] {
         watcher.recent.filter { entry in
@@ -34,48 +35,99 @@ struct ActivityView: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            HStack {
-                Picker("Delivery", selection: $filter.delivery) {
-                    ForEach(ActivityFilter.Delivery.allCases, id: \.self) { value in
-                        Text(value.rawValue).tag(value)
+        VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: PingSpace.medium) {
+                PingHeading(title: "Activity", detail: "Matched emails and notification delivery.")
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: PingSpace.small) {
+                        searchField
+                        deliveryFilter.fixedSize()
+                    }
+                    VStack(alignment: .leading, spacing: PingSpace.small) {
+                        searchField
+                        deliveryFilter
                     }
                 }
-                Spacer()
             }
-            .padding()
-            if watcher.recent.isEmpty {
-                ContentUnavailableView("No matches yet", systemImage: "tray",
-                                       description: Text("Emails that match your rules appear here."))
-            } else if visibleEntries.isEmpty {
-                ContentUnavailableView("No matching activity", systemImage: "magnifyingglass",
-                                       description: Text("Change the search text or delivery filter."))
-            } else {
-                List(visibleEntries) { entry in
-                    DisclosureGroup {
-                        detail(entry.alert)
-                    } label: {
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text(entry.alert.subject.isEmpty ? "(No subject)" : entry.alert.subject).font(.headline)
-                            Text(entry.alert.date.formatted(date: .abbreviated, time: .shortened))
-                                .font(.caption).foregroundStyle(.secondary)
-                            if !entry.alert.matchedRuleNames.isEmpty {
-                                Text(entry.alert.matchedRuleNames.joined(separator: ", ")).foregroundStyle(.secondary)
+            .frame(maxWidth: 1040, alignment: .leading)
+            .frame(maxWidth: .infinity)
+            .padding([.top, .horizontal], PingSpace.page)
+            .padding(.bottom, PingSpace.medium)
+
+            ScrollView {
+                LazyVStack(spacing: PingSpace.small) {
+                    if watcher.recent.isEmpty {
+                        PingCard { PingEmpty(title: "No matches yet", detail: "Emails that match an enabled rule will appear here.", icon: "tray") }
+                    } else if visibleEntries.isEmpty {
+                        PingCard { PingEmpty(title: "No matching activity", detail: "Try a different search or delivery filter.", icon: "magnifyingglass") }
+                    } else {
+                        ForEach(visibleEntries) { entry in
+                            PingCard {
+                                DisclosureGroup {
+                                    detail(entry.alert)
+                                } label: {
+                                    activityLabel(entry.alert)
+                                }
                             }
                         }
                     }
-                    .padding(.vertical, 4)
+                }
+                .frame(maxWidth: 1040)
+                .frame(maxWidth: .infinity)
+                .padding([.horizontal, .bottom], PingSpace.page)
+            }
+        }
+    }
+
+    private var searchField: some View {
+        PingInput { focus in
+            HStack(spacing: PingSpace.small) {
+                Image(systemName: "magnifyingglass").foregroundStyle(theme.subdued).accessibilityHidden(true)
+                TextField("Search subjects and rules", text: $filter.search).focused(focus)
+            }
+        }
+    }
+
+    private var deliveryFilter: some View {
+        PingInput { _ in
+            Picker("Delivery", selection: $filter.delivery) {
+                ForEach(ActivityFilter.Delivery.allCases, id: \.self) { value in
+                    Text(value.rawValue).tag(value)
+                }
+            }
+            .pickerStyle(.menu)
+        }
+    }
+
+    private func activityLabel(_ alert: ScanState.Alert) -> some View {
+        HStack(alignment: .top, spacing: PingSpace.small) {
+            Image(systemName: "envelope")
+                .foregroundStyle(theme.accent)
+                .frame(width: 29, height: 29)
+                .background(theme.selection, in: RoundedRectangle(cornerRadius: 8))
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 5) {
+                Text(alert.subject.isEmpty ? "(No subject)" : alert.subject).font(PingType.label)
+                Text(alert.date.formatted(date: .abbreviated, time: .shortened))
+                    .font(PingType.detail).foregroundStyle(theme.subdued)
+                if !alert.matchedRuleNames.isEmpty {
+                    Text(alert.matchedRuleNames.joined(separator: " · "))
+                        .font(PingType.detail).foregroundStyle(theme.accent)
+                }
+                if !alert.delivery.isEmpty {
+                    Text(alert.delivery.keys.sorted().compactMap { channel in
+                        alert.delivery[channel].map { "\(channel == AlertChannel.desktop.rawValue ? "Mac" : "SMS") · \(deliveryLabel($0))" }
+                    }.joined(separator: "  •  "))
+                    .font(PingType.detail).foregroundStyle(theme.subdued)
                 }
             }
         }
-        .searchable(text: $filter.search, prompt: "Search subjects and rules")
-        .navigationTitle("Activity")
     }
 
     private func detail(_ alert: ScanState.Alert) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             if alert.delivery.isEmpty {
-                Text("No delivery status recorded.").foregroundStyle(.secondary)
+                Text("No delivery status recorded.").foregroundStyle(theme.subdued)
             }
             ForEach(alert.delivery.keys.sorted(), id: \.self) { channel in
                 if let status = alert.delivery[channel] {
@@ -96,10 +148,10 @@ struct ActivityView: View {
                     }
                 }
                 if !alert.matches.contains(where: { $0.evidence != nil }) {
-                    Text("No evidence saved for this match.").foregroundStyle(.secondary)
+                    Text("No evidence saved for this match.").foregroundStyle(theme.subdued)
                 }
             } else {
-                Text("Verified evidence and deadlines are off in Privacy settings.").foregroundStyle(.secondary)
+                Text("Verified evidence and deadlines are off in Privacy settings.").foregroundStyle(theme.subdued)
             }
         }
         .padding(.vertical, 6)
