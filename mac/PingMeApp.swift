@@ -29,10 +29,10 @@ struct PingMeApp: App {
     var body: some Scene {
         Window("PingMe", id: "pingme") {
             Dashboard(watcher: watcher)
-                .frame(minWidth: 720, minHeight: 540)
+                .frame(minWidth: 710, minHeight: 520)
                 .onAppear { delegate.stopMonitoring = { [weak watcher = watcher] in watcher?.stopForQuit() } }
         }
-        .defaultSize(width: 900, height: 640)
+        .defaultSize(width: 950, height: 690)
 
         MenuBarExtra("PingMe", systemImage: watcher.settings.monitoring ? "bell.badge" : "bell") {
             PingMeMenu(watcher: watcher)
@@ -51,24 +51,29 @@ private final class DashboardForm: ObservableObject {
 struct Dashboard: View {
     @ObservedObject var watcher: Watcher
     @StateObject private var form = DashboardForm()
+    @AppStorage("pingme.appearance") private var appearance = PingAppearance.system
+    @Environment(\.pingTheme) private var theme
 
     var body: some View {
-        NavigationSplitView {
-            List(AppSection.allCases, selection: Binding<AppSection?>(
-                get: { watcher.section }, set: { if let section = $0 { watcher.section = section } }
-            )) { section in
-                Label(section.rawValue, systemImage: section.icon).tag(section)
+        HStack(spacing: 0) {
+            PingSidebar(watcher: watcher)
+            Group {
+                switch watcher.section {
+                case .overview: OverviewView(watcher: watcher)
+                case .rules: rules
+                case .activity: ActivityView(watcher: watcher)
+                case .settings: setup
+                }
             }
-            .listStyle(.sidebar)
-            .navigationSplitViewColumnWidth(min: 150, ideal: 170)
-        } detail: {
-            switch watcher.section {
-            case .overview: OverviewView(watcher: watcher)
-            case .rules: rules
-            case .activity: ActivityView(watcher: watcher)
-            case .settings: setup
-            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(theme.background)
         }
+        .foregroundStyle(theme.text)
+        .font(PingType.body)
+        .tint(theme.controlAccent)
+        .toggleStyle(PingToggleStyle())
+        .background(PingWindowChrome(background: theme.background).allowsHitTesting(false))
+        .preferredColorScheme(appearance.colorScheme)
         .disabled(!watcher.storageReady)
         .sheet(isPresented: $form.editing) { ruleEditor }
         .sheet(isPresented: $form.testingRules) { RuleTestView(watcher: watcher) }
@@ -97,58 +102,82 @@ struct Dashboard: View {
     }
 
     private var rules: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack {
-                Text("Alert rules").font(.title2.weight(.semibold))
-                Spacer()
-                Button("Test rules") { form.testingRules = true }
-                    .disabled(!watcher.settings.rules.contains(where: \.enabled))
-                Button {
-                    startEditing(nil)
-                } label: { Label("Add rule", systemImage: "plus") }
+        PingPage {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: PingSpace.small) {
+                    rulesHeading
+                    Spacer(minLength: PingSpace.medium)
+                    ruleActions
+                }
+                VStack(alignment: .leading, spacing: PingSpace.small) {
+                    rulesHeading
+                    ruleActions
+                }
             }
             if watcher.settings.rules.isEmpty {
-                ContentUnavailableView("No rules yet", systemImage: "line.3.horizontal.decrease",
-                                       description: Text("Add a rule describing an email you want to hear about."))
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else {
-                List {
-                    ForEach(watcher.settings.rules) { rule in
-                        HStack(alignment: .center, spacing: 10) {
-                            Toggle("Enable \(rule.name)", isOn: Binding(get: { rule.enabled }, set: { enabled in
-                                var updated = rule
-                                updated.enabled = enabled
-                                saveRule(updated)
-                            }))
-                            .labelsHidden()
-                            VStack(alignment: .leading) {
-                                Text(rule.name).font(.headline)
-                                Text(rule.condition).foregroundStyle(.secondary).lineLimit(2)
-                            }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            Button { startEditing(rule) } label: { Image(systemName: "pencil") }
-                                .accessibilityLabel("Edit \(rule.name)")
-                                .help("Edit rule")
-                            Button(role: .destructive) {
-                                watcher.saveRules(watcher.settings.rules.filter { $0.id != rule.id })
-                            } label: { Image(systemName: "trash") }
-                                .accessibilityLabel("Delete \(rule.name)")
-                                .help("Delete rule")
-                        }
-                        .buttonStyle(.borderless)
-                        .padding(.vertical, 7)
-                    }
+                PingCard {
+                    PingEmpty(title: "No rules yet", detail: "Add a rule describing the emails you want to hear about.", icon: "list.bullet")
                 }
-
+            } else {
+                LazyVStack(spacing: PingSpace.small) {
+                    ForEach(watcher.settings.rules) { rule in ruleCard(rule) }
+                }
             }
         }
-        .padding()
-        .navigationTitle("Rules")
+    }
+
+    private var rulesHeading: some View {
+        PingHeading(title: "Rules", detail: "Decide which emails are worth a notification.")
+    }
+
+    private var ruleActions: some View {
+        HStack(spacing: PingSpace.small) {
+            Button("Test rules") { form.testingRules = true }
+                .buttonStyle(PingButtonStyle())
+                .disabled(!watcher.settings.rules.contains(where: \.enabled))
+            Button { startEditing(nil) } label: { Label("Add rule", systemImage: "plus") }
+                .buttonStyle(PingButtonStyle(kind: .primary))
+        }
+        .fixedSize(horizontal: true, vertical: false)
+    }
+
+    private func ruleCard(_ rule: AlertRule) -> some View {
+        PingCard {
+            VStack(alignment: .leading, spacing: PingSpace.small) {
+                HStack(spacing: PingSpace.xs) {
+                    Text(rule.name).font(PingType.section).layoutPriority(1)
+                    Spacer(minLength: 0)
+                    Toggle("Enable \(rule.name)", isOn: Binding(get: { rule.enabled }, set: { enabled in
+                        var updated = rule
+                        updated.enabled = enabled
+                        saveRule(updated)
+                    }))
+                    .toggleStyle(PingToggleStyle(showsLabel: false))
+                    .accessibilityLabel("Enable \(rule.name)")
+                    Button { startEditing(rule) } label: { Image(systemName: "square.and.pencil") }
+                        .accessibilityLabel("Edit \(rule.name)").help("Edit rule")
+                        .buttonStyle(PingButtonStyle(kind: .quiet))
+                    Button(role: .destructive) {
+                        watcher.saveRules(watcher.settings.rules.filter { $0.id != rule.id })
+                    } label: { Image(systemName: "trash").foregroundStyle(theme.danger) }
+                        .accessibilityLabel("Delete \(rule.name)").help("Delete rule")
+                        .buttonStyle(PingButtonStyle(kind: .quiet))
+                }
+                Text(rule.condition).foregroundStyle(theme.subdued).fixedSize(horizontal: false, vertical: true)
+                HStack(spacing: PingSpace.xs) {
+                    if !rule.enabled { PingStatus(title: "Disabled") }
+                    if rule.channels.contains(.desktop) { PingTag(title: "Mac", icon: "macwindow") }
+                    if rule.channels.contains(.sms) { PingTag(title: "SMS", icon: "message") }
+                    if rule.channels.isEmpty { Text("No channels").font(PingType.detail).foregroundStyle(theme.subdued) }
+                }
+            }
+        }
     }
 
     private var setup: some View {
-        Form {
-            Section("Gmail") {
+        PingPage(compact: true) {
+            PingHeading(title: "Settings", detail: "Manage account access, providers, and how PingMe runs.")
+            PingSettingsGroup(title: "Gmail", icon: "envelope") {
                 if let email = watcher.connectedEmail {
                     LabeledContent("Connected account", value: email)
                     Button("Disconnect Gmail") { watcher.disconnect() }
@@ -166,12 +195,15 @@ struct Dashboard: View {
                     }
                     if !watcher.hasGoogleClient {
                         Text("Import the Desktop app credentials JSON from Google Cloud.")
-                            .font(.caption).foregroundStyle(.secondary)
+                            .font(.caption).foregroundStyle(theme.subdued)
                     }
                 }
             }
             DeliverySettings(watcher: watcher)
-            Section("Privacy") {
+            PingSettingsGroup(title: "Appearance", icon: "circle.lefthalf.filled") {
+                PingSegments(label: "Appearance", options: PingAppearance.allCases, selection: $appearance, title: \.rawValue)
+            }
+            PingSettingsGroup(title: "Privacy", icon: "lock") {
                 Toggle("Show email subjects in Mac notifications", isOn: Binding(
                     get: { watcher.settings.showNotificationSubject }, set: watcher.setShowNotificationSubject
                 ))
@@ -179,9 +211,9 @@ struct Dashboard: View {
                     get: { watcher.settings.retainEvidence }, set: watcher.setRetainEvidence
                 ))
                 Text("Evidence can contain private email text. Turning this off removes saved excerpts and deadlines from PingMe’s local history.")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.caption).foregroundStyle(theme.subdued)
             }
-            Section("Background monitoring") {
+            PingSettingsGroup(title: "Monitoring", icon: "clock") {
                 Stepper("Polling interval: \(watcher.settings.pollingInterval) seconds", value: Binding(
                     get: { watcher.settings.pollingInterval }, set: watcher.setPollingInterval
                 ), in: Configuration.pollingRange, step: 15)
@@ -191,14 +223,13 @@ struct Dashboard: View {
                 ))
                 if watcher.loginStatus == .requiresApproval {
                     Text("Approve PingMe in System Settings → General → Login Items & Extensions.")
-                        .font(.caption).foregroundStyle(.secondary)
+                        .font(.caption).foregroundStyle(theme.subdued)
                 }
                 Text("Monitoring continues after you close the window while your Mac is awake and signed in. Quitting PingMe stops monitoring.")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.caption).foregroundStyle(theme.subdued)
             }
         }
-        .formStyle(.grouped)
-        .navigationTitle("Settings")
+        .buttonStyle(PingButtonStyle())
     }
 
     private func startEditing(_ rule: AlertRule?) {
@@ -222,25 +253,40 @@ struct Dashboard: View {
     }
 
     private var ruleEditor: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text(form.editedRule == nil ? "Add an alert rule" : "Edit alert rule")
-                .font(.title2.weight(.semibold))
-            Text("Describe the kind of email that should trigger an alert.")
-                .foregroundStyle(.secondary)
-            TextField("Rule name", text: $form.draft.name)
-            TextEditor(text: $form.draft.condition)
-                .font(.body)
-                .accessibilityLabel("Alert rule")
-                .frame(height: 105)
-                .padding(5)
-                .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(.quaternary))
-            Toggle("Enabled", isOn: $form.draft.enabled)
-            Toggle("Mac notifications", isOn: channelBinding(.desktop))
-            Toggle("Twilio SMS", isOn: channelBinding(.sms))
-            Text("Channels also need to be enabled in Settings.").font(.caption).foregroundStyle(.secondary)
+        PingSheet(width: 480) {
+            PingHeading(title: form.editedRule == nil ? "New rule" : "Edit rule",
+                        detail: "Describe the emails that should trigger an alert.")
+            PingInput(label: "Name") { focus in TextField("Rule name", text: $form.draft.name).focused(focus) }
+            PingInput(label: "Condition") { focus in
+                ZStack(alignment: .topLeading) {
+                    TextEditor(text: $form.draft.condition)
+                        .accessibilityLabel("Rule condition")
+                        .focused(focus)
+                        .scrollContentBackground(.hidden)
+                        .frame(height: 95)
+
+                    if form.draft.condition.isEmpty {
+                        Text("Notify me when I receive an interview invitation or a request to schedule an interview. Ignore promotional emails and newsletters.")
+                            .font(PingType.body)
+                            .foregroundStyle(theme.subdued)
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 8)
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                    }
+                }
+            }
+            VStack(alignment: .leading, spacing: PingSpace.small) {
+                Toggle("Enabled", isOn: $form.draft.enabled)
+                Toggle("Mac notifications", isOn: channelBinding(.desktop))
+                Toggle("Twilio SMS", isOn: channelBinding(.sms))
+            }
+            .toggleStyle(PingToggleStyle(checkbox: true))
+            Text("Channels also need to be enabled in Settings.").font(.caption).foregroundStyle(theme.subdued)
+        } footer: {
             HStack {
                 Spacer()
-                Button("Cancel") { form.editing = false }.keyboardShortcut(.cancelAction)
+                Button("Cancel") { form.editing = false }.keyboardShortcut(.cancelAction).buttonStyle(PingButtonStyle())
                 Button("Save rule") {
                     var rule = form.draft
                     rule.name = rule.name.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -249,12 +295,12 @@ struct Dashboard: View {
                     form.editing = false
                 }
                 .keyboardShortcut(.defaultAction)
+                .buttonStyle(PingButtonStyle(kind: .primary))
                 .disabled(form.draft.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
                           form.draft.condition.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
         }
-        .padding(22)
-        .frame(width: 420)
+
     }
 }
 
@@ -271,15 +317,12 @@ private final class AlertForm: ObservableObject {
 struct DeliverySettings: View {
     @ObservedObject var watcher: Watcher
     @StateObject private var form = AlertForm()
+    @Environment(\.pingTheme) private var theme
 
     var body: some View {
         Group {
-            Section("AI classification") {
-                Picker("AI provider", selection: aiBinding(\.provider)) {
-                    ForEach(AIChoice.allCases) { provider in
-                        Text(provider.title).tag(provider)
-                    }
-                }
+            PingSettingsGroup(title: "AI provider", icon: "cpu") {
+                PingSegments(label: "AI provider", options: AIChoice.allCases, selection: aiBinding(\.provider), title: \.title)
                 if watcher.settings.ai.provider == .ollama {
                     ollamaSettings
                 } else {
@@ -294,10 +337,10 @@ struct DeliverySettings: View {
                 }
                 .disabled(form.connectionTask != nil)
                 if let connectionStatus = form.connectionStatus {
-                    Text(connectionStatus).font(.caption).foregroundStyle(.secondary)
+                    Text(connectionStatus).font(.caption).foregroundStyle(theme.subdued)
                 }
             }
-            Section("Alerts") {
+            PingSettingsGroup(title: "Notifications", icon: "bell") {
                 Toggle("Mac notifications", isOn: Binding(get: { watcher.settings.desktop }, set: watcher.setDesktopNotifications))
                 Toggle("Show rule names in Mac notifications", isOn: Binding(
                     get: { watcher.settings.showRuleNames }, set: watcher.setShowRuleNames
@@ -305,7 +348,7 @@ struct DeliverySettings: View {
                 if watcher.settings.desktop {
                     if watcher.notificationPermission == .denied {
                         Text("Allow PingMe in System Settings → Notifications to receive Mac alerts.")
-                            .font(.caption).foregroundStyle(.secondary)
+                            .font(.caption).foregroundStyle(theme.attention)
                     } else if watcher.notificationPermission == .notDetermined {
                         Button("Allow Mac notifications") { Task { await watcher.requestNotifications() } }
                     }
@@ -314,15 +357,14 @@ struct DeliverySettings: View {
                     get: { watcher.settings.smsEnabled == true }, set: watcher.setSMSNotifications
                 ))
                 if watcher.settings.smsEnabled == true {
-                    TextField("Twilio account SID", text: $form.sms.sid)
-                    SecureField("Twilio auth token", text: $form.sms.token)
-                    TextField("Twilio number", text: $form.sms.from, prompt: Text("+15551234567"))
-                    TextField("Your phone number", text: $form.sms.to, prompt: Text("+15557654321"))
+                    PingInput(label: "Twilio account SID") { focus in TextField("Twilio account SID", text: $form.sms.sid).focused(focus) }
+                    PingInput(label: "Twilio auth token") { focus in SecureField("Twilio auth token", text: $form.sms.token).focused(focus) }
+                    PingInput(label: "Twilio number") { focus in TextField("Twilio number", text: $form.sms.from, prompt: Text("+15551234567")).focused(focus) }
+                    PingInput(label: "Your phone number") { focus in TextField("Your phone number", text: $form.sms.to, prompt: Text("+15557654321")).focused(focus) }
                 }
-                if !form.key.isEmpty || form.sms != SMSSettings() {
-                    Button("Save credentials") {
-                        if watcher.saveDeliveryCredentials(key: form.key, sms: form.sms) {
-                            form.key = ""
+                if form.sms != SMSSettings() {
+                    Button("Save SMS credentials") {
+                        if watcher.saveDeliveryCredentials(key: "", sms: form.sms) {
                             form.sms = SMSSettings()
                         }
                     }
@@ -339,26 +381,32 @@ struct DeliverySettings: View {
 
     private var ollamaSettings: some View {
         Group {
-            TextField("Ollama server address", text: Binding(
-                get: { form.ollamaAddressDraft ?? watcher.settings.ai.ollamaAddress },
-                set: { address in
-                    form.ollamaAddressDraft = address
-                    guard (try? OllamaProvider.endpoint(for: address)) != nil else { return }
-                    var ai = watcher.settings.ai
-                    let normalized = address.trimmingCharacters(in: .whitespacesAndNewlines)
-                    guard normalized != ai.ollamaAddress else { return }
-                    ai.ollamaAddress = normalized
-                    ai.ollamaModel = ""
-                    form.models = []
-                    watcher.saveAI(ai)
-                }
+            PingInput(label: "Ollama server address") { focus in
+                TextField("Ollama server address", text: Binding(
+                    get: { form.ollamaAddressDraft ?? watcher.settings.ai.ollamaAddress },
+                    set: { address in
+                        form.ollamaAddressDraft = address
+                        guard (try? OllamaProvider.endpoint(for: address)) != nil else { return }
+                        var ai = watcher.settings.ai
+                        let normalized = address.trimmingCharacters(in: .whitespacesAndNewlines)
+                        guard normalized != ai.ollamaAddress else { return }
+                        ai.ollamaAddress = normalized
+                        ai.ollamaModel = ""
+                        form.models = []
+                        watcher.saveAI(ai)
+                    }
             ))
-            Picker("Ollama model", selection: aiBinding(\.ollamaModel)) {
-                Text("Choose a model").tag("")
-                if !watcher.settings.ai.ollamaModel.isEmpty, !form.models.contains(watcher.settings.ai.ollamaModel) {
-                    Text(watcher.settings.ai.ollamaModel).tag(watcher.settings.ai.ollamaModel)
+            }
+            PingInput(label: "Ollama model") { _ in
+                Picker("Ollama model", selection: aiBinding(\.ollamaModel)) {
+                    Text("Choose a model").tag("")
+                    if !watcher.settings.ai.ollamaModel.isEmpty, !form.models.contains(watcher.settings.ai.ollamaModel) {
+                        Text(watcher.settings.ai.ollamaModel).tag(watcher.settings.ai.ollamaModel)
+                    }
+                    ForEach(form.models, id: \.self) { model in Text(model).tag(model) }
                 }
-                ForEach(form.models, id: \.self) { model in Text(model).tag(model) }
+                .labelsHidden()
+                .pickerStyle(.menu)
             }
             Button("Refresh installed models") {
                 let address = form.ollamaAddressDraft ?? watcher.settings.ai.ollamaAddress
@@ -372,28 +420,38 @@ struct DeliverySettings: View {
             }
             .disabled(form.connectionTask != nil)
             Text("PingMe sends rules and email excerpts to Ollama on this Mac. Use a trusted Ollama server with cloud features disabled.")
-                .font(.caption).foregroundStyle(.secondary)
+                .font(.caption).foregroundStyle(theme.subdued)
         }
     }
 
     private var openAISettings: some View {
         Group {
             Toggle("Enable OpenAI cloud classification", isOn: aiBinding(\.cloudAIEnabled))
-            TextField("OpenAI model", text: Binding(
-                get: { form.openAIModelDraft ?? watcher.settings.ai.openAIModel },
-                set: { model in
-                    form.openAIModelDraft = model
-                    let normalized = model.trimmingCharacters(in: .whitespacesAndNewlines)
-                    guard OpenAI.isValidModel(normalized) else { return }
-                    aiBinding(\.openAIModel).wrappedValue = normalized
-                }
+            PingInput(label: "OpenAI model") { focus in
+                TextField("OpenAI model", text: Binding(
+                    get: { form.openAIModelDraft ?? watcher.settings.ai.openAIModel },
+                    set: { model in
+                        form.openAIModelDraft = model
+                        let normalized = model.trimmingCharacters(in: .whitespacesAndNewlines)
+                        guard OpenAI.isValidModel(normalized) else { return }
+                        aiBinding(\.openAIModel).wrappedValue = normalized
+                    }
             ))
-            SecureField(watcher.hasOpenAIKey ? "Replace saved OpenAI API key" : "OpenAI API key", text: $form.key)
+            }
+            PingInput(label: "OpenAI API key") { focus in
+                SecureField(watcher.hasOpenAIKey ? "Replace saved OpenAI API key" : "OpenAI API key", text: $form.key).focused(focus)
+            }
+            if !form.key.isEmpty {
+                Button("Save API key") {
+                    if watcher.saveDeliveryCredentials(key: form.key, sms: SMSSettings()) { form.key = "" }
+                }
+                .buttonStyle(PingButtonStyle(kind: .primary))
+            }
             if watcher.hasOpenAIKey {
                 Button("Remove saved OpenAI key") { watcher.removeOpenAIKey() }
             }
             Text("When enabled, PingMe sends your rules, sender, subject, and a body excerpt to OpenAI.")
-                .font(.caption).foregroundStyle(.secondary)
+                .font(.caption).foregroundStyle(theme.subdued)
         }
     }
 

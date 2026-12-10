@@ -14,50 +14,54 @@ private final class RuleTestForm: ObservableObject {
 struct RuleTestView: View {
     @ObservedObject var watcher: Watcher
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.pingTheme) private var theme
     @StateObject private var form = RuleTestForm()
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Test rules").font(.title2)
+        PingSheet(width: 540) {
+            PingHeading(title: "Test rules", detail: "Run an example against your enabled rules.")
             Text(watcher.settings.ai.provider == .openAI
                  ? "Cloud processing selected. The sample and enabled rules are sent to OpenAI with your consent."
                  : "Local Ollama selected. Use synthetic email content.")
-                .foregroundStyle(.secondary)
-            TextField("Sample sender", text: $form.sender)
-            TextField("Sample subject", text: $form.subject)
-            TextEditor(text: $form.body)
-                .accessibilityLabel("Sample email body")
-                .frame(height: 100)
-                .border(.quaternary)
-            if let error = form.error { Text(error).foregroundStyle(.red) }
+                .foregroundStyle(theme.subdued)
+            PingInput(label: "Sender") { focus in TextField("Sample sender", text: $form.sender).focused(focus) }
+            PingInput(label: "Subject") { focus in TextField("Sample subject", text: $form.subject).focused(focus) }
+            PingInput(label: "Message") { focus in
+                TextEditor(text: $form.body)
+                    .accessibilityLabel("Sample email body")
+                    .focused(focus)
+                    .scrollContentBackground(.hidden)
+                    .frame(height: 90)
+            }
+            if let error = form.error { Text(error).foregroundStyle(theme.danger) }
             if let result = form.result {
-                Text(result.isEmpty ? "No match" : "Matched rules").font(.headline)
-                ScrollView {
+                Text(result.isEmpty ? "No match" : "Matched rules").font(PingType.section)
+                if !result.isEmpty {
                     VStack(alignment: .leading, spacing: 12) {
                         ForEach(result) { match in
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(form.names[match.id] ?? "Rule").font(.headline)
-                                Text(match.explanation).textSelection(.enabled)
-                                if let deadline = match.deadline { Text("Deadline — \(deadline)") }
+                            PingCard {
+                                VStack(alignment: .leading, spacing: PingSpace.xs) {
+                                    Text(form.names[match.id] ?? "Rule").font(PingType.label).foregroundStyle(theme.accent)
+                                    Text(match.explanation).textSelection(.enabled)
+                                    if let deadline = match.deadline { Text("Deadline — \(deadline)").foregroundStyle(theme.subdued) }
+                                }
                             }
-                            .frame(maxWidth: .infinity, alignment: .leading)
                         }
                     }
                 }
-                .frame(maxHeight: 240)
             }
+        } footer: {
             HStack {
-                Button("Close") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("Close") { dismiss() }.keyboardShortcut(.cancelAction).buttonStyle(PingButtonStyle())
                 Spacer()
                 if form.task != nil { ProgressView().controlSize(.small) }
                 Button("Test sample", action: run)
                     .keyboardShortcut(.defaultAction)
+                    .buttonStyle(PingButtonStyle(kind: .primary))
                     .disabled(form.task != nil || [form.sender, form.subject, form.body].allSatisfy(\.isEmpty))
             }
         }
         .onDisappear { form.task?.cancel() }
-        .padding(22)
-        .frame(width: 540)
     }
 
     private func run() {
