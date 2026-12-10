@@ -9,7 +9,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
 
     func applicationWillTerminate(_ notification: Notification) { stopMonitoring?() }
 
-    func applicationDidFinishLaunching(_ notification: Notification) {
+    func applicationWillFinishLaunching(_ notification: Notification) {
         UNUserNotificationCenter.current().delegate = self
     }
 
@@ -17,7 +17,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
 
     func userNotificationCenter(_ center: UNUserNotificationCenter,
                                 willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
-        [.banner, .list, .sound]
+        macNotificationLog.info("macOS requested foreground notification presentation.")
+        return [.banner, .list, .sound]
     }
 }
 
@@ -347,13 +348,22 @@ struct DeliverySettings: View {
                 Toggle("Show rule names in Mac notifications", isOn: Binding(
                     get: { watcher.settings.showRuleNames }, set: watcher.setShowRuleNames
                 ))
-                if watcher.settings.desktop {
-                    if watcher.notificationPermission == .denied {
-                        Text("Allow PingMe in System Settings → Notifications to receive Mac alerts.")
-                            .font(.caption).foregroundStyle(theme.attention)
-                    } else if watcher.notificationPermission == .notDetermined {
-                        Button("Allow Mac notifications") { Task { await watcher.requestNotifications() } }
-                    }
+                if let status = watcher.macNotificationSettings {
+                    Text("\(status.authorizationLabel) · \(status.presentationLabel)")
+                        .font(.caption).foregroundStyle(theme.subdued)
+                }
+                if watcher.notificationPermission == .notDetermined {
+                    Button("Allow Mac notifications") { Task { await watcher.requestNotifications() } }
+                }
+                if watcher.notificationPermission == .denied || watcher.macNotificationSettings?.alerts == .disabled ||
+                    watcher.macNotificationSettings?.style == UNAlertStyle.none {
+                    Text("To see banners, choose Banners or Alerts for PingMe in System Settings → Notifications.")
+                        .font(.caption).foregroundStyle(theme.attention)
+                }
+                Button("Send Test Notification") { Task { await watcher.sendTestNotification() } }
+                    .disabled(watcher.testingNotification)
+                if let result = watcher.notificationTestResult {
+                    Text(result).font(.caption).foregroundStyle(theme.subdued)
                 }
                 Toggle("Send SMS with Twilio", isOn: Binding(
                     get: { watcher.settings.smsEnabled == true }, set: watcher.setSMSNotifications

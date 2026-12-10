@@ -64,11 +64,16 @@ struct Storage {
     func clearActivityDetails() throws {
         guard FileManager.default.fileExists(atPath: directory.path) else { return }
         let files = try FileManager.default.contentsOfDirectory(atPath: directory.path)
-        for file in files where file.hasPrefix("inbox-") && file.hasSuffix(".json") {
-            guard var state = try load(ScanState.self, file: file) else { continue }
-            state.clearActivityDetails()
-            try save(state, file: file)
+        var hadFailure = false
+        for file in files.sorted() where file.hasPrefix("inbox-") && file.hasSuffix(".json") {
+            do {
+                guard var state = try load(ScanState.self, file: file), state.clearActivityDetails() else { continue }
+                try save(state, file: file)
+            } catch {
+                hadFailure = true
+            }
         }
+        if hadFailure { throw PingError("Could not remove saved evidence from all inbox history files. PingMe will retry on launch.") }
     }
 
     func saveSettings(_ settings: Configuration) throws {

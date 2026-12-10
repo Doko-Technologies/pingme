@@ -41,13 +41,17 @@ func formData(_ values: [String: String]) -> Data {
 
 typealias HTTPTransport = (URLRequest) async throws -> (Data, URLResponse)
 
-private let session = URLSession(configuration: .ephemeral)
+private let session: URLSession = {
+    let configuration = URLSessionConfiguration.ephemeral
+    configuration.timeoutIntervalForResource = 60
+    return URLSession(configuration: configuration, delegate: ProviderSessionDelegate(), delegateQueue: nil)
+}()
 
 func sendRequest(_ request: URLRequest) async throws -> (Data, URLResponse) {
     try await session.data(for: request)
 }
 
-private final class LocalSessionDelegate: NSObject, URLSessionTaskDelegate {
+final class ProviderSessionDelegate: NSObject, URLSessionTaskDelegate {
     func urlSession(_ session: URLSession, task: URLSessionTask,
                     willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest,
                     completionHandler: @escaping (URLRequest?) -> Void) {
@@ -57,9 +61,10 @@ private final class LocalSessionDelegate: NSObject, URLSessionTaskDelegate {
 
 private let localSession: URLSession = {
     let configuration = URLSessionConfiguration.ephemeral
+    configuration.timeoutIntervalForResource = 150
     configuration.connectionProxyDictionary = ["HTTPEnable": 0, "HTTPSEnable": 0, "SOCKSEnable": 0,
                                                 "ProxyAutoConfigEnable": 0, "ProxyAutoDiscoveryEnable": 0]
-    return URLSession(configuration: configuration, delegate: LocalSessionDelegate(), delegateQueue: nil)
+    return URLSession(configuration: configuration, delegate: ProviderSessionDelegate(), delegateQueue: nil)
 }()
 
 func sendLocalRequest(_ request: URLRequest) async throws -> (Data, URLResponse) {

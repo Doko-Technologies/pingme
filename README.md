@@ -10,9 +10,13 @@ PingMe requires macOS 14 or later. To build it from this repository, use a Mac w
 
 ```sh
 ./mac/build.sh
+./mac/install.sh
+open /Applications/PingMe.app
 ```
 
-Open `dist/PingMe.app` or drag it to Applications first. The build is for the architecture of the Mac that compiled it. It is signed for local use by default. Wider distribution requires a Developer ID build and notarization. The installed Mac app has no Python dependency.
+The recommended location is `/Applications/PingMe.app`. The installer refuses to continue while PingMe is running and asks before replacing an existing copy. Quit with Command+Q or **Quit PingMe** in the menu bar. The installer replaces only the app bundle, leaving Keychain items and the settings, rules, and activity history in `~/Library/Application Support/PingMe` intact. It runs without sudo. If your account cannot write to Applications, ask an administrator or drag `dist/PingMe.app` into Applications using Finder.
+
+The build is for the architecture of the Mac that compiled it. It is signed for local use by default. Wider distribution requires a Developer ID build and notarization. The installed Mac app has no Python dependency.
 
 ## Connect Gmail and set up alerts
 
@@ -25,6 +29,10 @@ Open `dist/PingMe.app` or drag it to Applications first. The build is for the ar
 4. In **Rules**, give each rule a name, describe its conditions and any exclusions, then choose its channels. Use the rule toggle to pause individual rules or **Test rules** to check a synthetic email. The test uses the selected classifier, displays verified evidence and any explicit deadline, and does not send notifications or update scan history. Follow the **Overview** checklist, then click **Start monitoring** when ready. The default first scan looks back 10 minutes. Later scans check every minute by default. Adjust the polling interval under Background monitoring. Use **Check inbox now** in Overview or the menu bar for an immediate pass.
 
 You can close the window and reopen it from the Dock. PingMe keeps monitoring while the Mac is awake and you are signed in. **Open PingMe at login** starts the app after you sign in. **Pause** or quitting the app stops monitoring. The next run catches up with inbox messages since the last successful scan. Gmail testing-mode authorization can expire and require reconnecting. [Google OAuth token expiration](https://developers.google.com/identity/protocols/oauth2#expiration)
+
+If Activity shows a Mac notification as **Submitted** and no banner appeared, quit PingMe and launch the installed copy from **Finder → Applications**. During release testing, installing and launching from Applications restored banners on the affected Mac. The underlying macOS registration issue remains unconfirmed.
+
+In **System Settings → Notifications → PingMe**, allow notifications and choose **Banners** or **Alerts**. Check whether Focus is silencing them. Then use **Settings → Notifications → Send Test Notification** in PingMe. This sends a generic alert without Gmail, AI, or rules. Compare the displayed authorization and delivery status with what actually appears on screen or in Notification Center.
 
 When OpenAI is enabled, PingMe sends enabled rule conditions and IDs, the sender and subject, and up to 12,000 characters of available message text to OpenAI. Ollama receives the same fields on the local server. Attachments are excluded. If the selected provider fails, PingMe backs off and retries without switching providers. Matches share one submission per enabled channel. Enable local evidence and deadline retention in **Settings → Privacy** if you want to inspect them in Activity. The **Show rule names in Mac notifications** option is off by default. SMS stays generic. The imported Google desktop client, Google refresh token, OpenAI key, and Twilio credentials are stored in Keychain. Earlier native versions stored imported Google client data in settings. PingMe verifies the migrated Keychain data before replacing the plaintext settings. Existing OpenAI users keep prior explicit cloud consent. Users with only a saved key still need to grant consent. If your previous build only loaded a bundled OAuth file, disconnect, import your Google desktop OAuth file, and reconnect. Rules, scan progress, and recent matches are stored in `~/Library/Application Support/PingMe`. Disconnecting removes the local Gmail refresh token. You can revoke access through your Google Account.
 

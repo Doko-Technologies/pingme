@@ -120,15 +120,27 @@ public struct ScanState: Codable {
             .sorted { $0.alert.date > $1.alert.date }.prefix(50).map { $0 }
     }
 
-    public mutating func clearActivityDetails() {
+    @discardableResult
+    public mutating func clearActivityDetails() -> Bool {
+        var changed = false
         for id in Array(alerts.keys) {
             guard var alert = alerts[id] else { continue }
             for index in alert.matches.indices {
+                guard alert.matches[index].evidence != nil || alert.matches[index].deadline != nil else { continue }
                 alert.matches[index].evidence = nil
                 alert.matches[index].deadline = nil
+                changed = true
             }
             alerts[id] = alert
         }
+        return changed
+    }
+
+    @discardableResult
+    public mutating func confirmSubmission(messageID: String, channel: AlertChannel) -> Bool {
+        guard alerts[messageID]?.needs(channel) == true else { return false }
+        alerts[messageID]?.clear(channel, as: .submitted)
+        return true
     }
 
     public mutating func clearPending(_ channel: AlertChannel) {
@@ -140,10 +152,13 @@ public struct ScanState: Codable {
 public struct MonitoringEngine {
     public init() {}
 
+    static let pendingAlertLimit = 500
+
     public func scan(
         email: any EmailProvider, ai: any AIProvider, notifications: [any NotificationProvider],
         rules: [AlertRule], state: inout ScanState, now: Date = Date(), retainEvidence: Bool = false,
-        verify: () throws -> Void, save: (ScanState) throws -> Void
+        verify: () throws -> Void, recordSubmission: ((String, AlertChannel) throws -> Void)? = nil,
+        save: (ScanState) throws -> Void
     ) async throws {
         let timestamp = Int(now.timeIntervalSince1970)
         let channels = Set(notifications.map(\.channel))
@@ -152,15 +167,23 @@ public struct MonitoringEngine {
         var attempted: Set<String> = []
         var listed: Set<String> = []
         var report = ScanState.Report(checkedAt: now)
+        func hasActiveDelivery(_ alert: ScanState.Alert?) -> Bool {
+            guard let alert else { return false }
+            return channels.contains(where: alert.needs)
+        }
+        var pendingCount = state.alerts.values.filter { hasActiveDelivery($0) }.count
+        let backlog = ClassificationFailure("Pending notification backlog is full. Check notification settings. PingMe will resume classification as alerts are submitted.")
         try verify()
         try save(state)
         do {
+            guard pendingCount < Self.pendingAlertLimit else { throw backlog }
             repeat {
                 let page = try await email.messages(after: min(state.since, timestamp), pageToken: pageToken)
                 try verify()
                 listed.formUnion(page.ids)
                 report.listed = listed.count
                 for id in page.ids where state.processed[id] == nil && attempted.insert(id).inserted {
+                    guard pendingCount < Self.pendingAlertLimit else { throw backlog }
                     do {
                         let excerpt = try await email.excerpt(for: id)
                         try verify()
@@ -212,6 +235,9 @@ public struct MonitoringEngine {
                             if active.contains(where: \.enabled) { report.classified += 1 }
                         }
                         try save(updated)
+                        if !hasActiveDelivery(state.alerts[id]), hasActiveDelivery(updated.alerts[id]) {
+                            pendingCount += 1
+                        }
                         state = updated
                     } catch {
                         try verify()
@@ -238,9 +264,12 @@ public struct MonitoringEngine {
                 do {
                     try verify()
                     try await provider.submit(messageID: id, subject: alert.subject, ruleNames: alert.names(for: provider.channel))
+                    // A successful external submission cannot be canceled. Record it before checking for
+                    // cancellation, using the caller's latest state when preferences can change during the await.
+                    try recordSubmission?(id, provider.channel)
+                    state.confirmSubmission(messageID: id, channel: provider.channel)
+                    if recordSubmission == nil { try save(state) }
                     try verify()
-                    state.alerts[id]?.clear(provider.channel, as: .submitted)
-                    try save(state)
                 } catch {
                     try verify()
                     state.alerts[id]?.failed(provider.channel)

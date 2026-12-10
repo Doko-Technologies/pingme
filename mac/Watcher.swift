@@ -14,7 +14,9 @@ final class Watcher: ObservableObject {
     @Published private(set) var lastScan: Date?
     @Published private(set) var recent: [ScanState.ActivityEntry] = []
     @Published private(set) var scanReport: ScanState.Report?
-    @Published private(set) var notificationPermission: UNAuthorizationStatus?
+    @Published private(set) var macNotificationSettings: MacNotificationSettings?
+    @Published private(set) var testingNotification = false
+    @Published private(set) var notificationTestResult: String?
     @Published var section: AppSection = .overview
     @Published private(set) var signingIn = false
     @Published private(set) var scanning = false
@@ -36,6 +38,10 @@ final class Watcher: ObservableObject {
             settings = loaded.preferences
             secrets = loaded.secrets
             storageReady = true
+            if !settings.retainEvidence {
+                do { try storage.clearActivityDetails() }
+                catch { errorMessage = error.localizedDescription }
+            }
             if let file = accountFile {
                 applyScanState(try storage.load(ScanState.self, file: file) ?? ScanState())
             }
@@ -297,6 +303,10 @@ final class Watcher: ObservableObject {
         var edited = settings
         edited.desktop = enabled
         do {
+            if !enabled, let file = accountFile, var inbox = try storage.load(ScanState.self, file: file) {
+                inbox.clearPending(.desktop)
+                try storage.save(inbox, file: file)
+            }
             try updateMonitoringPreferences(edited)
             if enabled { Task { await requestNotifications() } }
         } catch { errorMessage = error.localizedDescription }
@@ -388,15 +398,49 @@ final class Watcher: ObservableObject {
     func refreshLoginStatus() { loginStatus = SMAppService.mainApp.status }
 
     func refreshNotificationPermission() async {
-        notificationPermission = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
+        macNotificationSettings = await MacNotificationSettings.read()
     }
+
+    var notificationPermission: UNAuthorizationStatus? { macNotificationSettings?.authorization }
 
     func requestNotifications() async {
         do {
             let allowed = try await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])
             await refreshNotificationPermission()
             if !allowed { errorMessage = "Allow PingMe alerts in System Settings → Notifications." }
-        } catch { errorMessage = error.localizedDescription }
+        } catch {
+            await refreshNotificationPermission()
+            errorMessage = "macOS could not update notification authorization (code \((error as NSError).code))."
+        }
+    }
+
+    func sendTestNotification() async {
+        guard !testingNotification else { return }
+        testingNotification = true
+        notificationTestResult = nil
+        defer { testingNotification = false }
+
+        let center = UNUserNotificationCenter.current()
+        let delegateRegistered = center.delegate is AppDelegate
+        let bundleID = Bundle.main.bundleIdentifier ?? "missing"
+        let appBundle = Bundle.main.bundleURL.pathExtension == "app"
+        macNotificationLog.info("Test started. Bundle ID: \(bundleID, privacy: .public). App bundle: \(appBundle). Delegate registered: \(delegateRegistered).")
+        await refreshNotificationPermission()
+        do {
+            let id = try await MacNotifications().submitTest()
+            // Give the immediate request a moment to reach Notification Center.
+            try await Task.sleep(for: .seconds(1))
+            let pending = await center.pendingNotificationRequests().contains { $0.identifier == id }
+            let delivered = await center.deliveredNotifications().contains { $0.request.identifier == id }
+            macNotificationLog.info("Test request observed. Pending: \(pending). Listed as delivered: \(delivered).")
+            let observation = delivered ? "Listed as delivered by Notification Center."
+                : pending ? "Still queued by macOS." : "Absent from pending and delivered lists at the time of the check."
+            notificationTestResult = "Request accepted. \(observation) Check whether a banner actually appeared."
+        } catch {
+            notificationTestResult = "Test could not finish. \(error.localizedDescription)"
+        }
+        if !delegateRegistered { notificationTestResult?.append(" The foreground delegate was missing.") }
+        if !appBundle { notificationTestResult?.append(" Launch the built PingMe.app from Finder.") }
     }
 
     private func update(_ configuration: Configuration) throws {
@@ -488,6 +532,11 @@ final class Watcher: ObservableObject {
             email: email, ai: classifier, notifications: notifications,
             rules: settings.rules, state: &inbox, retainEvidence: settings.retainEvidence,
             verify: { try self.verify(expected) },
+            recordSubmission: { [storage] id, channel in
+                guard var latest = try storage.load(ScanState.self, file: file),
+                      latest.confirmSubmission(messageID: id, channel: channel) else { return }
+                try storage.save(latest, file: file)
+            },
             save: { try storage.save($0, file: file) }
         )
     }
