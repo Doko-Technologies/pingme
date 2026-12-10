@@ -22,7 +22,7 @@ struct Twilio: NotificationProvider {
     var transport: HTTPTransport = sendRequest
     var channel: AlertChannel { .sms }
 
-    func submit(messageID: String, subject: String) async throws {
+    func submit(messageID: String, subject: String, ruleNames: [String]) async throws {
         let (sid, token, from, to) = (credentials.sid, credentials.token, credentials.from, credentials.to)
         let url = URL(string: "https://api.twilio.com/2010-04-01/Accounts/\(sid)/Messages.json")!
         let basic = Data("\(sid):\(token)".utf8).base64EncodedString()

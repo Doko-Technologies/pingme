@@ -13,7 +13,15 @@ struct HTTPFailure: LocalizedError, ScanStoppingError {
     let code: String?
     var stopsScan: Bool { [401, 403, 429].contains(status) }
     var errorDescription: String? {
-        if code == "invalid_grant" { return "Gmail access expired. Reconnect your account." }
+        if code == "invalid_grant" || (service == "Gmail" && status == 401) {
+            return "Gmail authorization expired or was rejected. Disconnect and reconnect Gmail in Settings."
+        }
+        if service == "Gmail" && status == 403 {
+            return "Gmail denied access. Check your account permissions and that the Gmail API is enabled."
+        }
+        if service == "Google" && (code == "invalid_client" || code == "unauthorized_client") {
+            return "Google rejected the OAuth client. Import a valid Desktop app credentials file in Settings."
+        }
         return "\(service) returned HTTP \(status)."
     }
 }
@@ -79,6 +87,7 @@ func fetch(_ url: URL, service: String, authorization: String? = nil,
         if (error as? URLError)?.code == .timedOut {
             throw PingError("\(service) timed out.")
         }
+        if service == "Ollama" { throw PingError("Could not connect to Ollama. Start Ollama on this Mac and retry.") }
         throw PingError("Could not connect to \(service).")
     }
     guard let http = response as? HTTPURLResponse else { throw PingError("No response from \(service).") }

@@ -10,9 +10,17 @@ Implemented Ollama as the default for new settings and configurable OpenAI as an
 
 Ollama stays on loopback and rejects models identified as remote. The local test suite covers model discovery, validation, cloud consent, retry, and the absence of automatic fallback. Validate behavior against a running local Ollama server with a synthetic inbox before preview distribution.
 
+## Phase 3 — Dynamic rules and classification reliability
+
+Implemented named rules with stable IDs, enable controls and per-rule channels, a shared evidence-validated classification contract, a synthetic rule test sheet, and channel-level deduplication. Offline tests cover the rule dataset, invalid outputs, settings migration, retries, and restart behavior. The optional Ollama runner measures classification quality with the same synthetic dataset.
+
+## Phase 4 — Native macOS experience
+
+Implemented a macOS sidebar with Overview, Rules, Activity, and Settings, plus menu bar commands backed by the same watcher. The Overview shows real scan counters and setup progress. Activity supports search and delivery filtering, and stores verified evidence and deadlines only after opt-in. New configurations start paused and require a connection test and a usable notification rule before starting.
+
 ## Before public preview
 
 - Verify macOS 14 and the supported CPU architectures, notification permission states, login item behavior, and install and upgrade paths. Exercise real Keychain behavior with synthetic credentials in an isolated account.
-- Offer generic native notification previews, clearer Activity retention, and account data removal. Consider local SMS rate limits and ambiguous submission handling.
+- Confirm native privacy controls and consider clearer Activity retention and account data removal. Consider local SMS rate limits and ambiguous submission handling.
 - Expand Gmail MIME and OAuth callback fixtures. Review the legacy CLI support path and public starter examples.
 - Decide on the open-source license, run hosted CI and secret scanning, and add Developer ID signing, hardened runtime, notarization, and stapling for downloadable builds.

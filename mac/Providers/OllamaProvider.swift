@@ -58,7 +58,7 @@ struct OllamaProvider: AIProvider {
         return !name.lowercased().split(separator: ":").contains { $0 == "cloud" || $0.hasSuffix("-cloud") }
     }
 
-    func matches(_ email: EmailExcerpt, against rules: [String]) async throws -> Bool {
+    func complete(_ classification: ClassificationRequest) async throws -> String {
         struct ModelDetails: Decodable {
             struct LocalMetadata: Decodable {}
             let model_info: LocalMetadata?
@@ -89,12 +89,11 @@ struct OllamaProvider: AIProvider {
             throw ClassificationFailure("Ollama did not provide local model metadata.")
         }
 
-        let input = String(decoding: try JSONEncoder().encode(email), as: UTF8.self)
         var payload: [String: Any] = [
-            "model": model, "stream": false, "format": Classification.schema,
+            "model": model, "stream": false, "truncate": false, "shift": false, "format": ClassificationRequest.schema,
             "messages": [
-                ["role": "system", "content": Classification.instructions(for: rules)],
-                ["role": "user", "content": input]
+                ["role": "system", "content": classification.systemInstructions],
+                ["role": "user", "content": classification.input]
             ]
         ]
         let data: Data
@@ -110,9 +109,9 @@ struct OllamaProvider: AIProvider {
               response.done, response.done_reason == nil || response.done_reason == "stop",
               response.message.role == "assistant",
               (response.remote_model ?? "").isEmpty, (response.remote_host ?? "").isEmpty else {
-            throw ClassificationFailure("Ollama returned an incomplete or invalid local classification.")
+            throw ClassificationFailure("Ollama returned an incomplete or invalid local classification.", isInvalidResponse: true)
         }
-        return try Classification.matches(response.message.content, ruleCount: rules.count)
+        return response.message.content
     }
 
     private func request(_ route: String, body: [String: Any]? = nil, timeout: TimeInterval = 10,
@@ -127,6 +126,7 @@ struct OllamaProvider: AIProvider {
             case 400: throw ClassificationFailure("Ollama rejected the request. Check that your model supports chat and JSON.")
             case 404 where route != "api/tags":
                 throw ClassificationFailure("The selected Ollama model is unavailable. Refresh the list and choose an installed model.")
+            case 413: throw ClassificationFailure("The email and enabled rules exceed this Ollama model’s context limit.")
             case 403: throw ClassificationFailure("Ollama refused access to the model. Check that it is local and available.")
             default: throw ClassificationFailure("Ollama returned HTTP \(failure.status). Check that the local server is available.")
             }

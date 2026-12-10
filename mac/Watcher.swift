@@ -12,7 +12,10 @@ final class Watcher: ObservableObject {
     @Published private var secrets = Secrets()
     @Published private(set) var status = "Monitoring is paused."
     @Published private(set) var lastScan: Date?
-    @Published private(set) var recent: [ScanState.Alert] = []
+    @Published private(set) var recent: [ScanState.ActivityEntry] = []
+    @Published private(set) var scanReport: ScanState.Report?
+    @Published private(set) var notificationPermission: UNAuthorizationStatus?
+    @Published var section: AppSection = .overview
     @Published private(set) var signingIn = false
     @Published private(set) var scanning = false
     @Published private(set) var loginStatus = SMAppService.mainApp.status
@@ -26,22 +29,26 @@ final class Watcher: ObservableObject {
 
     init(storage: Storage = Storage()) {
         self.storage = storage
-        let bundledRules: [String] = Bundle.main.url(forResource: "rules", withExtension: "json")
-            .flatMap { try? Data(contentsOf: $0) }
-            .flatMap { try? JSONDecoder().decode([String].self, from: $0) } ?? []
-        settings = Configuration(rules: bundledRules)
+        settings = Configuration(rules: [])
+        settings.desktop = false
         do {
             let loaded = try storage.loadSettings(defaults: settings)
             settings = loaded.preferences
             secrets = loaded.secrets
             storageReady = true
             if let file = accountFile {
-                recent = try (storage.load(ScanState.self, file: file) ?? ScanState()).recent
+                applyScanState(try storage.load(ScanState.self, file: file) ?? ScanState())
             }
             if settings.monitoring { checkNow() }
         } catch {
             errorMessage = error.localizedDescription
         }
+    }
+
+    private func applyScanState(_ state: ScanState) {
+        recent = state.activity
+        lastScan = state.lastSuccessfulCheck
+        scanReport = state.lastReport
     }
 
     private var accountFile: String? {
@@ -61,27 +68,72 @@ final class Watcher: ObservableObject {
                           hasSMSCredentials: secrets.sms.isValid)
     }
 
+    var gmailReady: Bool { hasGoogleClient && secrets.refreshToken != nil && connectedEmail != nil }
+    var aiReady: Bool { selection.aiConfigured }
+    var activeChannels: Set<AlertChannel> {
+        var channels: Set<AlertChannel> = []
+        if selection.desktop { channels.insert(.desktop) }
+        if selection.sms { channels.insert(.sms) }
+        return channels
+    }
+    var authorizedChannels: Set<AlertChannel> {
+        var channels = activeChannels
+        if notificationPermission != .authorized && notificationPermission != .provisional {
+            channels.remove(.desktop)
+        }
+        return channels
+    }
+    var modelName: String {
+        settings.ai.provider == .ollama ? settings.ai.ollamaModel : settings.ai.openAIModel
+    }
+    var notificationReady: Bool { !authorizedChannels.isEmpty }
+    var hasEnabledRule: Bool { settings.rules.contains(where: \.enabled) }
+    var canStart: Bool {
+        canMonitor && (!settings.needsOnboarding ||
+                       (settings.aiConnectionVerified && hasRule(for: authorizedChannels)))
+    }
+    var canCheckNow: Bool { !scanning && (settings.monitoring ? canMonitor : canStart) }
+    var monitoringTitle: String { settings.monitoring ? "Pause monitoring" : "Start monitoring" }
+    var monitoringStatus: String { scanning ? "Checking Gmail…" : status }
+
+    private func hasRule(for channels: Set<AlertChannel>) -> Bool {
+        settings.rules.contains { $0.enabled && !$0.channels.isDisjoint(with: channels) }
+    }
+
     private func currentClassifier() throws -> any AIProvider {
         try settings.ai.makeProvider(openAIKey: secrets.openAIKey)
     }
 
     func testClassifier(_ ai: AISettings, key: String) async throws -> String {
         let suppliedKey = key.trimmingCharacters(in: .whitespacesAndNewlines)
-        let provider = try ai.normalized().makeProvider(openAIKey: suppliedKey.isEmpty ? secrets.openAIKey : suppliedKey)
+        let normalized = try ai.normalized()
+        let effectiveKey = suppliedKey.isEmpty ? secrets.openAIKey : suppliedKey
+        let provider = try normalized.makeProvider(openAIKey: effectiveKey)
         if let openAI = provider as? OpenAI {
             try await openAI.testConnection()
+            try rememberConnectionTest(for: normalized, key: effectiveKey)
             return "OpenAI can access this model. No inference was run."
         }
         let fixture = EmailExcerpt(subject: "Synthetic interview invitation",
                                    sender: "fixture@example.invalid",
                                    body: "Please choose a time for your interview.")
-        _ = try await provider.matches(fixture, against: ["Notify me about interview invitations."])
+        _ = try await provider.classify(fixture, against: [AlertRule(name: "Fixture", condition: "Match interview invitations.")])
+        try rememberConnectionTest(for: normalized, key: "")
         return "Ollama returned a valid classification for the sample email."
     }
 
+    private func rememberConnectionTest(for ai: AISettings, key: String) throws {
+        try Task.checkCancellation()
+                guard ai == settings.ai, ai.provider != .openAI || key == secrets.openAIKey,
+              !settings.aiConnectionVerified else { return }
+        var edited = settings
+        edited.aiConnectionVerified = true
+        try storage.saveSettings(edited)
+        settings = edited
+    }
+
     var canMonitor: Bool {
-        hasGoogleClient && secrets.refreshToken != nil && connectedEmail != nil &&
-            !settings.rules.isEmpty && selection.canMonitor
+        storageReady && gmailReady && aiReady && hasRule(for: activeChannels)
     }
 
     func importClient(_ url: URL) {
@@ -123,7 +175,7 @@ final class Watcher: ObservableObject {
                 access = (token.access_token, Date().addingTimeInterval(Double(token.expires_in)))
                 revision += 1
                 if let file = accountFile {
-                    recent = try (storage.load(ScanState.self, file: file) ?? ScanState()).recent
+                    applyScanState(try storage.load(ScanState.self, file: file) ?? ScanState())
                 }
                 if settings.monitoring { checkNow() }
             } catch is CancellationError {
@@ -145,12 +197,43 @@ final class Watcher: ObservableObject {
             revision += 1
             recent = []
             lastScan = nil
+            scanReport = nil
             status = "Gmail disconnected."
             setMonitoring(false)
         } catch { errorMessage = error.localizedDescription }
     }
 
-    func saveRules(_ rules: [String]) {
+    func testRules(_ email: EmailExcerpt, rules: [AlertRule]) async throws -> [RuleMatch] {
+        try await currentClassifier().classify(email, against: rules)
+    }
+
+    func setShowRuleNames(_ enabled: Bool) {
+        var edited = settings
+        edited.showRuleNames = enabled
+        do { try updateMonitoringPreferences(edited) }
+        catch { errorMessage = error.localizedDescription }
+    }
+
+    func setShowNotificationSubject(_ enabled: Bool) {
+        var edited = settings
+        edited.showNotificationSubject = enabled
+        do { try updateMonitoringPreferences(edited) }
+        catch { errorMessage = error.localizedDescription }
+    }
+
+    func setRetainEvidence(_ enabled: Bool) {
+        var edited = settings
+        edited.retainEvidence = enabled
+        do {
+            try updateMonitoringPreferences(edited)
+            if !enabled {
+                try storage.clearActivityDetails()
+                if let file = accountFile { applyScanState(try storage.load(ScanState.self, file: file) ?? ScanState()) }
+            }
+        } catch { errorMessage = error.localizedDescription }
+    }
+
+    func saveRules(_ rules: [AlertRule]) {
         var edited = settings
         edited.rules = rules
         do {
@@ -181,6 +264,7 @@ final class Watcher: ObservableObject {
                 try storage.save(inbox, file: file)
             }
             guard edited != secrets else { return true }
+            if edited.openAIKey != secrets.openAIKey { try invalidateOpenAIConnectionTest() }
             try storage.saveCredentials(edited)
             secrets = edited
             revision += 1
@@ -196,6 +280,7 @@ final class Watcher: ObservableObject {
         do {
             var edited = settings
             edited.ai = try ai.normalized()
+            if edited.ai != settings.ai { edited.aiConnectionVerified = false }
             try updateMonitoringPreferences(edited)
         } catch { errorMessage = error.localizedDescription }
     }
@@ -233,12 +318,21 @@ final class Watcher: ObservableObject {
         guard edited != settings else { return }
         try update(edited)
         if settings.monitoring { checkNow() }
+        else { worker?.cancel() }
+    }
+
+    private func invalidateOpenAIConnectionTest() throws {
+        guard settings.ai.provider == .openAI, settings.aiConnectionVerified else { return }
+        var edited = settings
+        edited.aiConnectionVerified = false
+        try update(edited)
     }
 
     func removeOpenAIKey() {
         do {
             var edited = secrets
             edited.openAIKey = ""
+            try invalidateOpenAIConnectionTest()
             try storage.saveCredentials(edited)
             secrets = edited
             revision += 1
@@ -248,10 +342,19 @@ final class Watcher: ObservableObject {
         }
     }
 
+    func toggleMonitoring() { setMonitoring(!settings.monitoring) }
+
+    func stopForQuit() {
+        worker?.cancel()
+        authorization?.cancel()
+    }
+
     func setMonitoring(_ enabled: Bool) {
+        guard !enabled || canStart else { return }
         do {
             var edited = settings
             edited.monitoring = enabled
+            if enabled { edited.needsOnboarding = false }
             try update(edited)
             if enabled {
                 if settings.desktop { Task { await requestNotifications() } }
@@ -270,7 +373,7 @@ final class Watcher: ObservableObject {
         }
         refreshLoginStatus()
     }
-    
+
     func setLaunchAtLogin(_ enabled: Bool, changeRegistration: () throws -> Void) {
         do {
             try changeRegistration()
@@ -284,9 +387,14 @@ final class Watcher: ObservableObject {
 
     func refreshLoginStatus() { loginStatus = SMAppService.mainApp.status }
 
-    private func requestNotifications() async {
+    func refreshNotificationPermission() async {
+        notificationPermission = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
+    }
+
+    func requestNotifications() async {
         do {
             let allowed = try await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])
+            await refreshNotificationPermission()
             if !allowed { errorMessage = "Allow PingMe alerts in System Settings → Notifications." }
         } catch { errorMessage = error.localizedDescription }
     }
@@ -297,14 +405,19 @@ final class Watcher: ObservableObject {
         revision += 1
     }
 
-    func checkNow() {
+    func checkInboxNow() {
+        guard canCheckNow else { return }
+        checkNow(once: !settings.monitoring)
+    }
+
+    private func checkNow(once: Bool = false) {
         worker?.cancel()
         let previous = worker
         worker = Task {
             await previous?.value
             let interval = settings.pollingInterval
             var scanDelay = interval
-            while !Task.isCancelled && settings.monitoring {
+            while !Task.isCancelled && (settings.monitoring || once) {
                 if canMonitor {
                     scanning = true
                     let currentRevision = revision
@@ -312,15 +425,14 @@ final class Watcher: ObservableObject {
                     do {
                         try await scan(revision: currentRevision)
                         scanDelay = interval
-                        lastScan = Date()
-                        status = "Monitoring Gmail."
+                        status = once ? "Inbox checked. Monitoring is paused." : "Monitoring Gmail."
                     } catch is CancellationError {
                         break
                     } catch {
                         if currentRevision == revision {
                             if error is ClassificationFailure {
                                 scanDelay = min(scanDelay * 2, max(interval, 300))
-                                status = "\(error.localizedDescription) Retrying in \(scanDelay) seconds."
+                                status = once ? error.localizedDescription : "\(error.localizedDescription) Retrying in \(scanDelay) seconds."
                             } else {
                                 scanDelay = interval
                                 status = error.localizedDescription
@@ -330,11 +442,12 @@ final class Watcher: ObservableObject {
                 } else {
                     do {
                         _ = try currentClassifier()
-                        status = "Connect Gmail, add a rule, and enable an alert channel."
+                        status = "Connect Gmail and assign an enabled notification channel to an active rule."
                     } catch {
                         status = error.localizedDescription
                     }
                 }
+                if once { break }
                 do { try await Task.sleep(for: .seconds(scanDelay)) }
                 catch { break }
             }
@@ -365,15 +478,15 @@ final class Watcher: ObservableObject {
             self.access = nil
         })
         var notifications: [any NotificationProvider] = []
-        if selection.desktop { notifications.append(MacNotifications()) }
+        if selection.desktop { notifications.append(MacNotifications(includeRuleNames: settings.showRuleNames, includeSubject: settings.showNotificationSubject)) }
         if selection.sms { notifications.append(Twilio(credentials: secrets.sms)) }
 
         defer {
-            if revision == expected { recent = inbox.recent }
+            if revision == expected { applyScanState(inbox) }
         }
         try await MonitoringEngine().scan(
             email: email, ai: classifier, notifications: notifications,
-            rules: settings.rules, state: &inbox,
+            rules: settings.rules, state: &inbox, retainEvidence: settings.retainEvidence,
             verify: { try self.verify(expected) },
             save: { try storage.save($0, file: file) }
         )

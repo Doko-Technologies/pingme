@@ -3,6 +3,8 @@ import Testing
 @testable import PingMeCore
 
 struct MonitoringTests {
+    private let interviewRule = AlertRule(id: UUID(uuidString: "10000000-0000-0000-0000-000000000001")!,
+                                          name: "Interview", condition: "Interview")
     @Test
     func testMonitoringRequiresConfiguredClassifierAndDeliveryChannel() {
         let noAI = ProviderSelection(aiConfigured: false, desktopEnabled: true,
@@ -36,7 +38,7 @@ struct MonitoringTests {
         let save: (ScanState) throws -> Void = { checkpoint = try JSONEncoder().encode($0) }
         do {
             try await MonitoringEngine().scan(email: inbox, ai: initial, notifications: [desktop],
-                                              rules: ["Interview"], state: &state, now: now, verify: {}, save: save)
+                                              rules: [interviewRule], state: &state, now: now, verify: {}, save: save)
             Issue.record("Expected classifier unavailability.")
         } catch is ClassifierUnavailable {
             #expect(initial.subjects == ["Interview"])
@@ -47,7 +49,7 @@ struct MonitoringTests {
         }
         state = try JSONDecoder().decode(ScanState.self, from: checkpoint)
         try await MonitoringEngine().scan(email: inbox, ai: replacement, notifications: [desktop],
-                                          rules: ["Interview"], state: &state, now: now, verify: {}, save: save)
+                                          rules: [interviewRule], state: &state, now: now, verify: {}, save: save)
         #expect(replacement.subjects == ["Interview", "Newsletter"])
         #expect(desktop.submitted == ["match"])
     }
@@ -65,7 +67,7 @@ struct MonitoringTests {
         let save: (ScanState) throws -> Void = { checkpoint = try JSONEncoder().encode($0) }
 
         try await MonitoringEngine().scan(email: email, ai: ai, notifications: [desktop, sms],
-                                          rules: ["Interview"], state: &state, now: now, verify: {}, save: save)
+                                          rules: [interviewRule], state: &state, now: now, verify: {}, save: save)
         #expect(email.fetched == ["match", "other", "deleted"])
         #expect(ai.subjects == ["Interview", "Newsletter"])
         #expect(desktop.submitted == ["match"])
@@ -74,7 +76,7 @@ struct MonitoringTests {
 
         state = try JSONDecoder().decode(ScanState.self, from: checkpoint)
         try await MonitoringEngine().scan(email: email, ai: ai, notifications: [desktop, sms],
-                                          rules: ["Interview"], state: &state, now: now.addingTimeInterval(60),
+                                          rules: [interviewRule], state: &state, now: now.addingTimeInterval(60),
                                           verify: {}, save: save)
         #expect(email.fetched == ["match", "other", "deleted", "deleted"])
         #expect(ai.subjects.count == 2)
@@ -93,7 +95,7 @@ struct MonitoringTests {
         var state = ScanState()
         do {
             try await MonitoringEngine().scan(email: email, ai: ai, notifications: [desktop, sms],
-                                              rules: ["Interview"], state: &state, verify: {}, save: { _ in })
+                                              rules: [interviewRule], state: &state, verify: {}, save: { _ in })
             Issue.record("Expected a submission failure")
         } catch is SyntheticFailure {
             #expect(desktop.submitted == ["match"])
@@ -101,7 +103,7 @@ struct MonitoringTests {
         }
         sms.fail = false
         try await MonitoringEngine().scan(email: email, ai: ai, notifications: [desktop, sms],
-                                          rules: ["Interview"], state: &state, verify: {}, save: { _ in })
+                                          rules: [interviewRule], state: &state, verify: {}, save: { _ in })
         #expect(desktop.submitted == ["match"])
         #expect(sms.submitted == ["match"])
         #expect(ai.subjects.count == 2)
@@ -119,7 +121,7 @@ struct MonitoringTests {
         let desktop = RecordingNotifier(channel: .desktop)
         let sms = RecordingNotifier(channel: .sms)
         try await MonitoringEngine().scan(email: SyntheticInbox(), ai: SyntheticClassifier(),
-                                          notifications: [desktop, sms], rules: ["Interview"],
+                                          notifications: [desktop, sms], rules: [interviewRule],
                                           state: &state, now: Date(timeIntervalSince1970: 100),
                                           verify: {}, save: { _ in })
         #expect(desktop.submitted.isEmpty)
@@ -149,10 +151,20 @@ private final class SyntheticClassifier: AIProvider {
     var subjects: [String] = []
     var fail = false
 
-    func matches(_ email: EmailExcerpt, against rules: [String]) async throws -> Bool {
-        subjects.append(email.subject)
+    func complete(_ request: ClassificationRequest) async throws -> String {
+        struct Input: Decodable {
+            struct Rule: Decodable { let id: UUID; let condition: String }
+            let email: EmailExcerpt
+            let rules: [Rule]
+        }
+        let input = try JSONDecoder().decode(Input.self, from: Data(request.input.utf8))
+        subjects.append(input.email.subject)
         if fail { throw ClassifierUnavailable() }
-        return rules.contains(email.subject)
+        let rows: [[String: Any]] = input.rules.filter { $0.condition == input.email.subject }.map {
+            ["rule_id": $0.id.uuidString,
+             "evidence": [["field": "subject", "quote": input.email.subject]], "deadline": NSNull()]
+        }
+        return String(decoding: try JSONSerialization.data(withJSONObject: ["matches": rows]), as: UTF8.self)
     }
 }
 
@@ -170,7 +182,7 @@ private final class RecordingNotifier: NotificationProvider {
 
     init(channel: AlertChannel) { self.channel = channel }
 
-    func submit(messageID: String, subject: String) async throws {
+    func submit(messageID: String, subject: String, ruleNames: [String]) async throws {
         if fail { throw SyntheticFailure() }
         submitted.append(messageID)
     }
