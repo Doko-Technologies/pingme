@@ -1,6 +1,6 @@
 import Foundation
 
-public struct EmailExcerpt: Encodable {
+public struct EmailExcerpt: Codable {
     public let subject: String
     public let sender: String
     public let body: String
@@ -38,13 +38,13 @@ public protocol EmailProvider {
 
 @MainActor
 public protocol AIProvider {
-    func matches(_ email: EmailExcerpt, against rules: [String]) async throws -> Bool
+    func complete(_ request: ClassificationRequest) async throws -> String
 }
 
 @MainActor
 public protocol NotificationProvider {
     var channel: AlertChannel { get }
-    func submit(messageID: String, subject: String) async throws
+    func submit(messageID: String, subject: String, ruleNames: [String]) async throws
 }
 
 public protocol ScanStoppingError: Error {

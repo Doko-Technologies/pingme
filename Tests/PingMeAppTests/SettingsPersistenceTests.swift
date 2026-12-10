@@ -1,4 +1,5 @@
 import Foundation
+import PingMeCore
 import Testing
 @testable import PingMe
 
@@ -25,7 +26,7 @@ struct SettingsPersistenceTests {
         first?.setSMSNotifications(true)
         first?.setPollingInterval(135)
         first?.setLaunchAtLogin(true, changeRegistration: {})
-        first?.saveRules(["Synthetic rule"])
+        first?.saveRules(AlertRule.migrate(["Synthetic rule"]))
         #expect(first?.errorMessage == nil)
         first = nil
 
@@ -35,7 +36,7 @@ struct SettingsPersistenceTests {
         #expect(second.settings.desktop == false)
         #expect(second.settings.smsEnabled == true)
         #expect(second.settings.launchAtLogin == true)
-        #expect(second.settings.rules == ["Synthetic rule"])
+        #expect(second.settings.rules.map(\.condition) == ["Synthetic rule"])
 
         var local = ai
         local.provider = .ollama
@@ -68,7 +69,7 @@ struct SettingsPersistenceTests {
         first.setPollingInterval(90)
         let second = makeWatcher()
         #expect(second.settings.ai == first.settings.ai)
-        #expect(second.settings.rules == ["Keep legacy rules"])
+        #expect(second.settings.rules.map(\.condition) == ["Keep legacy rules"])
         #expect(!second.settings.desktop)
         #expect(second.settings.pollingInterval == 90)
     }

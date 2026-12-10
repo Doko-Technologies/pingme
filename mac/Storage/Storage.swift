@@ -61,6 +61,16 @@ struct Storage {
     static let defaultDirectory = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         .appendingPathComponent("PingMe", isDirectory: true)
 
+    func clearActivityDetails() throws {
+        guard FileManager.default.fileExists(atPath: directory.path) else { return }
+        let files = try FileManager.default.contentsOfDirectory(atPath: directory.path)
+        for file in files where file.hasPrefix("inbox-") && file.hasSuffix(".json") {
+            guard var state = try load(ScanState.self, file: file) else { continue }
+            state.clearActivityDetails()
+            try save(state, file: file)
+        }
+    }
+
     func saveSettings(_ settings: Configuration) throws {
         try save(settings, file: "settings.json")
     }

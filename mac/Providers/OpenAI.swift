@@ -31,20 +31,19 @@ struct OpenAI: AIProvider {
         }
     }
 
-    func matches(_ email: EmailExcerpt, against rules: [String]) async throws -> Bool {
-        let input = String(decoding: try JSONEncoder().encode(email), as: UTF8.self)
+    func complete(_ classification: ClassificationRequest) async throws -> String {
         let body: [String: Any] = [
-            "model": model, "store": false, "input": input,
-            "instructions": Classification.instructions(for: rules),
+            "model": model, "store": false, "truncation": "disabled", "input": classification.input,
+            "instructions": ClassificationRequest.instructions,
             "text": ["format": ["type": "json_schema", "name": "alert_match", "strict": true,
-                                "schema": Classification.schema]]
+                                "schema": ClassificationRequest.schema]]
         ]
         let data = try await request("responses", body: JSONSerialization.data(withJSONObject: body))
         guard let response = try? JSONDecoder().decode(Response.self, from: data),
               response.status == "completed",
               let text = response.output.compactMap(\.content).joined().first(where: { $0.type == "output_text" })?.text
         else { throw ClassificationFailure("OpenAI returned no complete classification.") }
-        return try Classification.matches(text, ruleCount: rules.count)
+        return text
     }
 
     private func request(_ route: String, body: Data? = nil) async throws -> Data {
@@ -57,6 +56,8 @@ struct OpenAI: AIProvider {
             case 401: throw ClassificationFailure("OpenAI rejected the API key. Check the key in Settings.")
             case 429: throw ClassificationFailure("OpenAI rate or quota limit reached. Check your usage or retry later.")
             case 403, 404: throw ClassificationFailure("The OpenAI model is unavailable to this API key.")
+            case 400 where failure.code == "context_length_exceeded":
+                throw ClassificationFailure("The email and enabled rules exceed this OpenAI model's context limit.")
             case 400 where failure.code == "model_not_found":
                 throw ClassificationFailure("The selected OpenAI model is unavailable.")
             case 400: throw ClassificationFailure("OpenAI rejected the request. Choose a model that supports Structured Outputs.")

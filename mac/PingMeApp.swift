@@ -1,9 +1,14 @@
+import PingMeCore
 import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 import UserNotifications
 
 final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
+    var stopMonitoring: (() -> Void)?
+
+    func applicationWillTerminate(_ notification: Notification) { stopMonitoring?() }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         UNUserNotificationCenter.current().delegate = self
     }
@@ -24,17 +29,22 @@ struct PingMeApp: App {
     var body: some Scene {
         Window("PingMe", id: "pingme") {
             Dashboard(watcher: watcher)
-                .frame(minWidth: 620, minHeight: 530)
+                .frame(minWidth: 720, minHeight: 540)
+                .onAppear { delegate.stopMonitoring = { [weak watcher = watcher] in watcher?.stopForQuit() } }
         }
-        .defaultSize(width: 720, height: 600)
+        .defaultSize(width: 900, height: 640)
+
+        MenuBarExtra("PingMe", systemImage: watcher.settings.monitoring ? "bell.badge" : "bell") {
+            PingMeMenu(watcher: watcher)
+        }
     }
 }
 
 private final class DashboardForm: ObservableObject {
-    @Published var selected = "Rules"
     @Published var importing = false
-    @Published var draft = ""
-    @Published var editedRule: Int?
+    @Published var draft = AlertRule(name: "", condition: "", channels: [.desktop])
+    @Published var editedRule: UUID?
+    @Published var testingRules = false
     @Published var editing = false
 }
 
@@ -43,19 +53,25 @@ struct Dashboard: View {
     @StateObject private var form = DashboardForm()
 
     var body: some View {
-        VStack(spacing: 0) {
-            header
-            Divider()
-            TabView(selection: $form.selected) {
-                rules.tabItem { Label("Rules", systemImage: "line.3.horizontal.decrease") }.tag("Rules")
-                activity.tabItem { Label("Activity", systemImage: "tray") }.tag("Activity")
-                setup.tabItem { Label("Settings", systemImage: "gearshape") }.tag("Settings")
+        NavigationSplitView {
+            List(AppSection.allCases, selection: Binding<AppSection?>(
+                get: { watcher.section }, set: { if let section = $0 { watcher.section = section } }
+            )) { section in
+                Label(section.rawValue, systemImage: section.icon).tag(section)
             }
-            .padding(20)
+            .listStyle(.sidebar)
+            .navigationSplitViewColumnWidth(min: 150, ideal: 170)
+        } detail: {
+            switch watcher.section {
+            case .overview: OverviewView(watcher: watcher)
+            case .rules: rules
+            case .activity: ActivityView(watcher: watcher)
+            case .settings: setup
+            }
         }
-        .background(.background)
         .disabled(!watcher.storageReady)
         .sheet(isPresented: $form.editing) { ruleEditor }
+        .sheet(isPresented: $form.testingRules) { RuleTestView(watcher: watcher) }
         .fileImporter(isPresented: $form.importing, allowedContentTypes: [.json]) { result in
             switch result {
             case .success(let url):
@@ -73,34 +89,11 @@ struct Dashboard: View {
         } message: {
             Text(watcher.errorMessage ?? "")
         }
+        .task { await watcher.refreshNotificationPermission() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             watcher.refreshLoginStatus()
+            Task { await watcher.refreshNotificationPermission() }
         }
-    }
-
-    private var header: some View {
-        HStack(spacing: 14) {
-            Image(systemName: "bell.badge.fill")
-                .font(.system(size: 25, weight: .medium))
-                .foregroundStyle(.white)
-                .frame(width: 53, height: 53)
-                .background(Color.indigo.gradient, in: RoundedRectangle(cornerRadius: 14))
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 5) {
-                Text("PingMe").font(.system(size: 26, weight: .semibold))
-                Text(watcher.scanning ? "Checking Gmail…" : watcher.status)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(2)
-            }
-            Spacer()
-            Button(watcher.settings.monitoring ? "Pause" : "Start monitoring") {
-                watcher.setMonitoring(!watcher.settings.monitoring)
-            }
-            .buttonStyle(.borderedProminent)
-            .tint(.indigo)
-            .disabled(!watcher.settings.monitoring && !watcher.canMonitor)
-        }
-        .padding(22)
     }
 
     private var rules: some View {
@@ -108,83 +101,49 @@ struct Dashboard: View {
             HStack {
                 Text("Alert rules").font(.title2.weight(.semibold))
                 Spacer()
+                Button("Test rules") { form.testingRules = true }
+                    .disabled(!watcher.settings.rules.contains(where: \.enabled))
                 Button {
                     startEditing(nil)
                 } label: { Label("Add rule", systemImage: "plus") }
             }
-            if !watcher.canMonitor {
-                HStack {
-                    Text("Connect Gmail and configure alerts to start monitoring.")
-                        .foregroundStyle(.secondary)
-                    Spacer()
-                    Button("Open Settings") { form.selected = "Settings" }
-                }
-                .padding(12)
-                .background(.indigo.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
-            }
             if watcher.settings.rules.isEmpty {
                 ContentUnavailableView("No rules yet", systemImage: "line.3.horizontal.decrease",
                                        description: Text("Add a rule describing an email you want to hear about."))
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 List {
-                    ForEach(Array(watcher.settings.rules.enumerated()), id: \.offset) { index, rule in
+                    ForEach(watcher.settings.rules) { rule in
                         HStack(alignment: .center, spacing: 10) {
-                            Image(systemName: "bell").foregroundStyle(.indigo)
-                                .accessibilityHidden(true)
-                            Text(rule).frame(maxWidth: .infinity, alignment: .leading)
-                            Button { startEditing(index) } label: { Image(systemName: "pencil") }
-                                .accessibilityLabel("Edit rule \(index + 1)")
+                            Toggle("Enable \(rule.name)", isOn: Binding(get: { rule.enabled }, set: { enabled in
+                                var updated = rule
+                                updated.enabled = enabled
+                                saveRule(updated)
+                            }))
+                            .labelsHidden()
+                            VStack(alignment: .leading) {
+                                Text(rule.name).font(.headline)
+                                Text(rule.condition).foregroundStyle(.secondary).lineLimit(2)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            Button { startEditing(rule) } label: { Image(systemName: "pencil") }
+                                .accessibilityLabel("Edit \(rule.name)")
                                 .help("Edit rule")
                             Button(role: .destructive) {
-                                var rules = watcher.settings.rules
-                                rules.remove(at: index)
-                                watcher.saveRules(rules)
+                                watcher.saveRules(watcher.settings.rules.filter { $0.id != rule.id })
                             } label: { Image(systemName: "trash") }
-                                .accessibilityLabel("Delete rule \(index + 1)")
+                                .accessibilityLabel("Delete \(rule.name)")
                                 .help("Delete rule")
                         }
                         .buttonStyle(.borderless)
                         .padding(.vertical, 7)
                     }
                 }
-                .scrollContentBackground(.hidden)
-                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(.quaternary))
-            }
-        }
-        .padding()
-    }
 
-    private var activity: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Recent matches").font(.title2.weight(.semibold))
-                    if let scan = watcher.lastScan {
-                        Text("Last checked \(scan.formatted(date: .abbreviated, time: .shortened))")
-                            .foregroundStyle(.secondary)
-                    }
-                }
-                Spacer()
-                Button("Check now") { watcher.checkNow() }
-                    .disabled(!watcher.settings.monitoring || !watcher.canMonitor || watcher.scanning)
-            }
-            if watcher.recent.isEmpty {
-                ContentUnavailableView("No matches yet", systemImage: "tray",
-                                       description: Text("Emails that match your rules will appear here."))
-            } else {
-                List(Array(watcher.recent.enumerated()), id: \.offset) { entry in
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(entry.element.subject.isEmpty ? "(No subject)" : entry.element.subject)
-                        Text(entry.element.date.formatted(date: .abbreviated, time: .shortened))
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
-                    .padding(.vertical, 4)
-                }
-                .scrollContentBackground(.hidden)
-                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(.quaternary))
             }
         }
         .padding()
+        .navigationTitle("Rules")
     }
 
     private var setup: some View {
@@ -212,6 +171,16 @@ struct Dashboard: View {
                 }
             }
             DeliverySettings(watcher: watcher)
+            Section("Privacy") {
+                Toggle("Show email subjects in Mac notifications", isOn: Binding(
+                    get: { watcher.settings.showNotificationSubject }, set: watcher.setShowNotificationSubject
+                ))
+                Toggle("Keep verified evidence and deadlines in Activity", isOn: Binding(
+                    get: { watcher.settings.retainEvidence }, set: watcher.setRetainEvidence
+                ))
+                Text("Evidence can contain private email text. Turning this off removes saved excerpts and deadlines from PingMe’s local history.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
             Section("Background monitoring") {
                 Stepper("Polling interval: \(watcher.settings.pollingInterval) seconds", value: Binding(
                     get: { watcher.settings.pollingInterval }, set: watcher.setPollingInterval
@@ -229,12 +198,27 @@ struct Dashboard: View {
             }
         }
         .formStyle(.grouped)
+        .navigationTitle("Settings")
     }
 
-    private func startEditing(_ index: Int?) {
-        form.editedRule = index
-        form.draft = index.map { watcher.settings.rules[$0] } ?? ""
+    private func startEditing(_ rule: AlertRule?) {
+        form.editedRule = rule?.id
+        form.draft = rule ?? AlertRule(name: "", condition: "", channels: [.desktop])
         form.editing = true
+    }
+
+    private func saveRule(_ rule: AlertRule) {
+        var rules = watcher.settings.rules
+        if let index = rules.firstIndex(where: { $0.id == rule.id }) { rules[index] = rule }
+        else { rules.append(rule) }
+        watcher.saveRules(rules)
+    }
+
+    private func channelBinding(_ channel: AlertChannel) -> Binding<Bool> {
+        Binding(get: { form.draft.channels.contains(channel) }, set: { enabled in
+            if enabled { form.draft.channels.insert(channel) }
+            else { form.draft.channels.remove(channel) }
+        })
     }
 
     private var ruleEditor: some View {
@@ -243,24 +227,30 @@ struct Dashboard: View {
                 .font(.title2.weight(.semibold))
             Text("Describe the kind of email that should trigger an alert.")
                 .foregroundStyle(.secondary)
-            TextEditor(text: $form.draft)
+            TextField("Rule name", text: $form.draft.name)
+            TextEditor(text: $form.draft.condition)
                 .font(.body)
                 .accessibilityLabel("Alert rule")
                 .frame(height: 105)
                 .padding(5)
                 .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(.quaternary))
+            Toggle("Enabled", isOn: $form.draft.enabled)
+            Toggle("Mac notifications", isOn: channelBinding(.desktop))
+            Toggle("Twilio SMS", isOn: channelBinding(.sms))
+            Text("Channels also need to be enabled in Settings.").font(.caption).foregroundStyle(.secondary)
             HStack {
                 Spacer()
                 Button("Cancel") { form.editing = false }.keyboardShortcut(.cancelAction)
                 Button("Save rule") {
-                    let rule = form.draft.trimmingCharacters(in: .whitespacesAndNewlines)
-                    var rules = watcher.settings.rules
-                    if let index = form.editedRule { rules[index] = rule } else { rules.append(rule) }
-                    watcher.saveRules(rules)
+                    var rule = form.draft
+                    rule.name = rule.name.trimmingCharacters(in: .whitespacesAndNewlines)
+                    rule.condition = rule.condition.trimmingCharacters(in: .whitespacesAndNewlines)
+                    saveRule(rule)
                     form.editing = false
                 }
                 .keyboardShortcut(.defaultAction)
-                .disabled(form.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .disabled(form.draft.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
+                          form.draft.condition.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
         }
         .padding(22)
@@ -309,6 +299,17 @@ struct DeliverySettings: View {
             }
             Section("Alerts") {
                 Toggle("Mac notifications", isOn: Binding(get: { watcher.settings.desktop }, set: watcher.setDesktopNotifications))
+                Toggle("Show rule names in Mac notifications", isOn: Binding(
+                    get: { watcher.settings.showRuleNames }, set: watcher.setShowRuleNames
+                ))
+                if watcher.settings.desktop {
+                    if watcher.notificationPermission == .denied {
+                        Text("Allow PingMe in System Settings → Notifications to receive Mac alerts.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    } else if watcher.notificationPermission == .notDetermined {
+                        Button("Allow Mac notifications") { Task { await watcher.requestNotifications() } }
+                    }
+                }
                 Toggle("Send SMS with Twilio", isOn: Binding(
                     get: { watcher.settings.smsEnabled == true }, set: watcher.setSMSNotifications
                 ))
