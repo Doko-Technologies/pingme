@@ -7,11 +7,10 @@ struct PingSidebar: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: PingSpace.small) {
-                Image(systemName: "bell.badge.fill")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(PingTheme.onAccent)
-                    .frame(width: 32, height: 32)
-                    .background(PingTheme.deep, in: RoundedRectangle(cornerRadius: 9))
+                PingBrand.logo
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 36, height: 36)
                     .accessibilityHidden(true)
                 Text("PingMe").font(.system(size: 19, weight: .semibold)).tracking(-0.5)
             }

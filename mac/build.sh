@@ -12,6 +12,9 @@ app="$staging/PingMe.app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$project/mac/Info.plist" "$app/Contents/Info.plist"
 cp "$project/rules.json" "$app/Contents/Resources/rules.json"
+for asset in PingMe.icns pingme-logo.png pingme-menu.png pingme-menu-paused.png; do
+    cp "$project/branding/$asset" "$app/Contents/Resources/$asset"
+done
 
 swift_build=(xcrun swift build --build-system native --package-path "$project" --scratch-path "$build_dir/swift-build" -c release --product PingMe)
 "${swift_build[@]}"

@@ -20,5 +20,8 @@ jobs:
           app=dist/PingMe.app
           plutil -lint "$app/Contents/Info.plist"
           codesign --verify --strict "$app"
-          test "$(find "$app/Contents/Resources" -type f -print)" = "$app/Contents/Resources/rules.json"
+          resources="$(cd "$app/Contents/Resources" && find . -type f -print | LC_ALL=C sort)"
+          expected="$(printf '%s\n' ./PingMe.icns ./pingme-logo.png ./pingme-menu-paused.png ./pingme-menu.png ./rules.json)"
+          test "$resources" = "$expected"
+          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleIconFile' "$app/Contents/Info.plist")" = PingMe.icns
           test -z "$(find "$app" -iname '*credential*' -o -iname '*token*.json')"

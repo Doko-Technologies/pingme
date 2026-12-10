@@ -34,8 +34,10 @@ struct PingMeApp: App {
         }
         .defaultSize(width: 950, height: 690)
 
-        MenuBarExtra("PingMe", systemImage: watcher.settings.monitoring ? "bell.badge" : "bell") {
+        MenuBarExtra {
             PingMeMenu(watcher: watcher)
+        } label: {
+            PingBrand.menuLabel(monitoring: watcher.settings.monitoring)
         }
     }
 }

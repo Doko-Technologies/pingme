@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 288 100" role="img" aria-label="PingMe">
+  <rect x="5" y="5" width="90" height="90" rx="23" fill="#6D28D9"/>
+  <path d="M33 68 V30 H52 C78 30 78 57 52 57 H33"
+        stroke="#FFFFFF"
+        stroke-width="9"
+        fill="none"
+        stroke-linecap="round"
+        stroke-linejoin="round"/>
+  <circle cx="76" cy="24" r="9"
+          fill="#C4B5FD"
+          stroke="#6D28D9"
+          stroke-width="3"/>
+  <text x="107" y="66" font-family="-apple-system, Helvetica Neue, sans-serif" font-size="48" font-weight="600" fill="#F5F3FF">PingMe</text>
+</svg>
