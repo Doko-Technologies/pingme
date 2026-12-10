@@ -2,6 +2,8 @@
 
 PingMe is a native Mac app that watches Gmail for emails that match your plain-language rules. The starter rules cover interview invitations, interview scheduling updates, and hiring assessments. Matches appear in Activity. You can also receive a Mac notification or an SMS. Choose System, Light, or Dark under **Settings → Appearance**. Use the menu bar to check the inbox or pause monitoring after closing the window.
 
+Your inbox. Your AI. Your rules. An open-source project by Doko Technologies. [Brand assets](branding/README.md)
+
 ## Install on Mac
 
 PingMe requires macOS 14 or later. To build it from this repository, use a Mac with Xcode Command Line Tools and Swift 5.9 or newer.

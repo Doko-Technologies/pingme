@@ -18,6 +18,10 @@ Implemented named rules with stable IDs, enable controls and per-rule channels, 
 
 Implemented a macOS sidebar with Overview, Rules, Activity, and Settings, plus menu bar commands backed by the same watcher. The Overview shows real scan counters and setup progress. Activity supports search and delivery filtering, and stores verified evidence and deadlines only after opt-in. New configurations start paused and require a connection test and a usable notification rule before starting.
 
+## Phase 4.2 — Application branding
+
+Implemented The Ping from the approved SVG master. The sidebar uses the full-color mark, the menu bar uses template artwork for both monitoring states, and the bundle declares a multi-resolution macOS icon. The branding directory documents usage and contains a reproducible generator for standalone Command Line Tools. Verify the menu bar, Finder, Dock, and About panel visually before preview distribution.
+
 ## Before public preview
 
 - Verify macOS 14 and the supported CPU architectures, notification permission states, login item behavior, and install and upgrade paths. Exercise real Keychain behavior with synthetic credentials in an isolated account.
