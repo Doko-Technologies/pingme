@@ -22,9 +22,13 @@ Implemented a macOS sidebar with Overview, Rules, Activity, and Settings, plus m
 
 Implemented The Ping from the approved SVG master. The sidebar uses the full-color mark, the menu bar uses template artwork for both monitoring states, and the bundle declares a multi-resolution macOS icon. The branding directory documents usage and contains a reproducible generator for standalone Command Line Tools. Verify the menu bar, Finder, Dock, and About panel visually before preview distribution.
 
+## Phase 5 — End-to-end testing and security review
+
+The source and local Git history review found no non-placeholder credential matches. Provider sessions reject redirects and apply resource timeouts. Monitoring records accepted deliveries before honoring cancellation and pauses classification when the active delivery backlog reaches its safety limit. Evidence cleanup attempts each inbox independently and retries on launch when retention is off. The offline suite passes 47 tests, including four regressions from this review.
+
 ## Before public preview
 
-- Verify macOS 14 and the supported CPU architectures, notification permission states, login item behavior, and install and upgrade paths. Exercise real Keychain behavior with synthetic credentials in an isolated account.
-- Confirm native privacy controls and consider clearer Activity retention and account data removal. Consider local SMS rate limits and ambiguous submission handling.
+- Run the manual workflow on macOS 14 on Apple Silicon. Cover first launch, Keychain prompts, Gmail consent and reconnect, local Ollama, rule editing and testing, notification permissions and previews, login items, menu bar controls, and install and upgrade paths.
+- Confirm Activity retention and account data removal expectations. A provider that accepts a message without returning a response leaves delivery uncertain and a later retry may duplicate it.
 - Expand Gmail MIME and OAuth callback fixtures. Review the legacy CLI support path and public starter examples.
-- Decide on the open-source license, run hosted CI and secret scanning, and add Developer ID signing, hardened runtime, notarization, and stapling for downloadable builds.
+- The repository includes the MIT license. Check hosted CI on the exact release commit. Apply Developer ID signing, hardened runtime, notarization, and stapling before distributing downloadable builds.
