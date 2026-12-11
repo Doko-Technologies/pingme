@@ -30,3 +30,7 @@ The Ping combines a purple rounded square, a white geometric P, and a lavender n
 Run `./branding/generate.sh` from the repository root with standalone Apple Command Line Tools or Xcode. It compiles a small Swift renderer using Core Graphics and ImageIO, derives the SVG variants from the master, and draws each icon representation at its target resolution. The renderer supports the flat geometry used by the master. It does not rasterize the separate text wordmarks.
 
 Keep the generated PNG and ICNS files in source control. The normal app build copies the checked-in app resources, so it can build without running the generator.
+
+## Asset provenance
+
+The checked-in icon and logo variants derive from the repository's PingMe SVG master. The wordmarks reference system fonts without bundling font files. The app uses Apple's system symbols and frameworks through macOS. The repository license covers the project artwork subject to maintainer confirmation before publication.

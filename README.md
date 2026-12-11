@@ -1,127 +1,135 @@
+<p align="center">
+  <img src="branding/pingme-logo.svg" alt="The Ping, the official PingMe logo" width="112">
+</p>
+
 # PingMe
 
-PingMe is a native Mac app that watches Gmail for emails that match your plain-language rules. The starter rules cover interview invitations, interview scheduling updates, and hiring assessments. Matches appear in Activity. You can also receive a Mac notification or an SMS. Choose System, Light, or Dark under **Settings → Appearance**. Use the menu bar to check the inbox or pause monitoring after closing the window.
+**Your inbox. Your AI. Your rules.**
 
-Your inbox. Your AI. Your rules. An open-source project by Doko Technologies. [Brand assets](branding/README.md)
+PingMe is a local-first, open-source macOS app that monitors Gmail and alerts you when an email matches your natural-language rules. It helps you notice the messages that need your attention without checking the inbox constantly or relying on fixed keyword filters.
 
-## Install on Mac
+Bring your own credentials and choose local AI through Ollama or optional cloud AI through OpenAI. PingMe has no centralized backend, telemetry, or subscription. Optional third-party services such as OpenAI and Twilio may charge for usage.
 
-PingMe requires macOS 14 or later. To build it from this repository, use a Mac with Xcode Command Line Tools and Swift 5.9 or newer.
+<p align="center">
+  <img src="assets/screenshots/overview.png"
+       alt="PingMe Dashboard" width="850">
+</p>
 
-```sh
+[Install](#quick-start) · [Set up providers](#connect-gmail) · [Privacy](PRIVACY.md) · [Troubleshooting](#troubleshooting) · [Contribute](CONTRIBUTING.md)
+
+## What PingMe does
+
+- Monitors Gmail in the background with controls in the macOS menu bar.
+- Classifies incoming messages against named rules you can edit, pause, and test with synthetic examples.
+- Sends native Mac notifications and optional Twilio SMS with per-rule channel choices.
+- Shows recent matches and delivery status in Activity, with optional retention of verified excerpts and deadlines.
+
+## How it works
+
+PingMe reads incoming inbox messages through Google's Gmail API and sends an excerpt and your active rule conditions to your chosen classifier. It checks returned rule IDs, evidence, and deadlines against the supplied text before using the result. Your rules and notification settings determine which channels receive an alert. Activity shows matching rules and submission status. [Architecture](docs/ARCHITECTURE.md)
+
+## Quick start
+
+**Requirements.** The deployment target is macOS 14. Apple Silicon source builds have been verified with standalone Apple Command Line Tools and Swift 6.4. Building requires Swift 5.9 or newer. A Gmail account and your own Google desktop OAuth client are needed for live monitoring. Use a compatible local Ollama install and model, or opt into OpenAI.
+
+Install Apple's Command Line Tools with `xcode-select --install` if needed, then check `xcode-select -p` and `xcrun swift --version`. Full Xcode is optional for building. From the repository root:
+
+```bash
 ./mac/build.sh
 ./mac/install.sh
 open /Applications/PingMe.app
 ```
 
-The recommended location is `/Applications/PingMe.app`. The installer refuses to continue while PingMe is running and asks before replacing an existing copy. Quit with Command+Q or **Quit PingMe** in the menu bar. The installer replaces only the app bundle, leaving Keychain items and the settings, rules, and activity history in `~/Library/Application Support/PingMe` intact. It runs without sudo. If your account cannot write to Applications, ask an administrator or drag `dist/PingMe.app` into Applications using Finder.
+The build is ad hoc signed and intended for local use. This release is source-only. The installer refuses to replace a running copy and asks before updating an existing installation. It runs without sudo and only replaces the application bundle. If you lack permission to write to Applications, use Finder or ask an administrator.
 
-The build is for the architecture of the Mac that compiled it. It is signed for local use by default. Wider distribution requires a Developer ID build and notarization. The installed Mac app has no Python dependency.
+Launch from **Applications**. This restored notification banners on the development Mac. The underlying macOS registration issue remains unconfirmed.
 
-## Connect Gmail and set up alerts
+## Connect Gmail
 
-1. In Google Cloud, enable the Gmail API and create a **Desktop app** OAuth client. Add your Gmail account as a test user if your OAuth app is in testing mode. Download the OAuth JSON file. [Gmail setup guide](https://developers.google.com/workspace/gmail/api/quickstart/python)
-2. Open **Settings** in PingMe, use **Import Google OAuth file**, then click **Connect Gmail**. Finish signing in through your browser. PingMe requests read-only access. Keep the OAuth download outside the repository. Import it at runtime for each installation.
-3. Choose an **AI provider** in **Settings**. New installations start with Ollama. Upgrades retain the existing OpenAI choice and any saved cloud consent.
-   - **Ollama** uses `http://127.0.0.1:11434` by default. Start your own Ollama server with cloud features disabled and install a local chat model in Ollama. Click **Refresh installed models**, select the model, and use **Test connection** to run a synthetic email check. PingMe accepts loopback addresses only. [Ollama local setup and cloud settings](https://docs.ollama.com/faq#how-do-i-disable-ollamas-cloud-features)
-   - **OpenAI** uses a Keychain API key and the model you enter. Enable **OpenAI cloud classification** and use a model that supports Structured Outputs. **Test connection** checks model access without running inference. [OpenAI model access endpoint](https://developers.openai.com/api/reference/resources/models/methods/retrieve)
-   - Choose Mac notifications and optionally enable Twilio SMS. Preferences save as you change them. Use **Save API key** or **Save SMS credentials** after entering the corresponding credentials. SMS requires a Twilio account SID, auth token, and SMS-capable number. Use international `+` format for both numbers. [Twilio SMS quickstart](https://www.twilio.com/docs/messaging/quickstart)
-4. In **Rules**, give each rule a name, describe its conditions and any exclusions, then choose its channels. Use the rule toggle to pause individual rules or **Test rules** to check a synthetic email. The test uses the selected classifier, displays verified evidence and any explicit deadline, and does not send notifications or update scan history. Follow the **Overview** checklist, then click **Start monitoring** when ready. The default first scan looks back 10 minutes. Later scans check every minute by default. Adjust the polling interval under Background monitoring. Use **Check inbox now** in Overview or the menu bar for an immediate pass.
+1. Create or select a Google Cloud project and enable the **Gmail API**.
+2. In **Google Auth Platform**, configure **Branding**, **Audience**, and **Data Access**. For an External app in Testing, add the Gmail account you will use as a test user. PingMe requests `https://www.googleapis.com/auth/gmail.readonly`, a restricted scope that can read mailbox resources. PingMe queries the inbox and does not change messages.
+3. In **Clients**, create an OAuth client of type **Desktop app** and download its JSON. Keep the download outside the repository.
+4. In PingMe, choose **Settings → Import Google OAuth file**, then **Connect Gmail**. Complete consent in your browser.
 
-You can close the window and reopen it from the Dock. PingMe keeps monitoring while the Mac is awake and you are signed in. **Open PingMe at login** starts the app after you sign in. **Pause** or quitting the app stops monitoring. The next run catches up with inbox messages since the last successful scan. Gmail testing-mode authorization can expire and require reconnecting. [Google OAuth token expiration](https://developers.google.com/identity/protocols/oauth2#expiration)
+Google Workspace policies and OAuth verification requirements depend on your project and audience. An External project in Testing can issue refresh tokens that expire after seven days for Gmail access. Reconnect if authorization expires or is revoked. [Google desktop OAuth setup](https://developers.google.com/workspace/gmail/api/quickstart/go) · [Gmail scopes](https://developers.google.com/workspace/gmail/api/auth/scopes) · [Token expiration](https://developers.google.com/identity/protocols/oauth2#expiration)
 
-If Activity shows a Mac notification as **Submitted** and no banner appeared, quit PingMe and launch the installed copy from **Finder → Applications**. During release testing, installing and launching from Applications restored banners on the affected Mac. The underlying macOS registration issue remains unconfirmed.
+## Choose an AI provider
 
-In **System Settings → Notifications → PingMe**, allow notifications and choose **Banners** or **Alerts**. Check whether Focus is silencing them. Then use **Settings → Notifications → Send Test Notification** in PingMe. This sends a generic alert without Gmail, AI, or rules. Compare the displayed authorization and delivery status with what actually appears on screen or in Notification Center.
+**Ollama (default).** Install Ollama using its macOS instructions. Start it, disable its cloud features, and install a local chat model yourself. In PingMe, select **Ollama**, use the default address `http://127.0.0.1:11434` or another loopback endpoint, refresh installed models, and choose **Test connection**. PingMe does not download models. [Install Ollama](https://docs.ollama.com/macos) · [Disable Ollama cloud features](https://docs.ollama.com/faq#how-do-i-disable-ollamas-cloud-features)
 
-When OpenAI is enabled, PingMe sends enabled rule conditions and IDs, the sender and subject, and up to 12,000 characters of available message text to OpenAI. Ollama receives the same fields on the local server. Attachments are excluded. If the selected provider fails, PingMe backs off and retries without switching providers. Matches share one submission per enabled channel. Enable local evidence and deadline retention in **Settings → Privacy** if you want to inspect them in Activity. The **Show rule names in Mac notifications** option is off by default. SMS stays generic. The imported Google desktop client, Google refresh token, OpenAI key, and Twilio credentials are stored in Keychain. Earlier native versions stored imported Google client data in settings. PingMe verifies the migrated Keychain data before replacing the plaintext settings. Existing OpenAI users keep prior explicit cloud consent. Users with only a saved key still need to grant consent. If your previous build only loaded a bundled OAuth file, disconnect, import your Google desktop OAuth file, and reconnect. Rules, scan progress, and recent matches are stored in `~/Library/Application Support/PingMe`. Disconnecting removes the local Gmail refresh token. You can revoke access through your Google Account.
+**OpenAI (optional).** Select **OpenAI**, enter a model that supports Structured Outputs, save your API key in Settings, and enable **OpenAI cloud classification**. The connection test checks model access. During monitoring, classification sends email excerpts and rule conditions to OpenAI and may incur charges. [Structured Outputs](https://developers.openai.com/api/docs/guides/structured-outputs)
 
-## Development
+## Set up notifications and rules
 
-Use Swift 6 or newer for the offline Swift Testing suite. With full Xcode selected, use the same command as macOS CI:
+1. Enable **Mac notifications** and grant permission when prompted.
+2. For optional **Twilio SMS**, enable the channel and save your account SID, auth token, SMS-capable sender number, and destination number. Use international `+` format. Twilio receives destination information and a generic alert. Charges may apply. [Twilio setup](https://www.twilio.com/docs/messaging/quickstart)
+3. In **Rules**, name a rule, describe what should match and what should be ignored, and choose its notification channels. For example, “Notify me when someone asks me to confirm a workshop booking. Ignore promotions and newsletters.”
+4. Use **Test rules** with synthetic sender, subject, and body. It uses the selected AI provider without writing Activity or sending notifications. Finish setup in **Overview**, then start monitoring.
 
-```sh
-xcrun swift test --build-system native --disable-xctest
-```
+## Screenshots
 
-With standalone Apple Command Line Tools and Swift 6.4, the native build can miss the bundled `Testing.framework`. Pass the framework directory to the compiler and add it to the test executable's runtime search path:
+<table>
+  <tr>
+    <td align="center">
+      <b>Overview</b><br>
+      <img src="assets/screenshots/overview.png"
+           width="420" alt="PingMe Overview">
+    </td>
+    <td align="center">
+      <b>Natural Language Rules</b><br>
+      <img src="assets/screenshots/rules.png"
+           width="420" alt="PingMe Rules">
+    </td>
+  </tr>
+  <tr>
+    <td align="center">
+      <b>Activity History</b><br>
+      <img src="assets/screenshots/activity.png"
+           width="420" alt="PingMe Activity">
+    </td>
+    <td align="center">
+      <b>Provider Settings</b><br>
+      <img src="assets/screenshots/settings.png"
+           width="420" alt="PingMe Settings">
+    </td>
+  </tr>
+</table>
 
-```sh
-frameworks="$(xcode-select -p)/Library/Developer/Frameworks"
-xcrun swift test --build-system native --disable-xctest \
-  -Xswiftc -F"$frameworks" -Xlinker -rpath -Xlinker "$frameworks"
-```
+### Native macOS Notifications
 
-This workaround requires `Testing.framework` to be installed at that path. The default Swift Build backend can fail to initialize on this CLT setup with `Unknown error parsing property list`, before compiling PingMe. The native fallback is deprecated in Swift 6.4. [SwiftPM 6.4 release notes](https://docs.swift.org/latest/documentation/packagemanagerdocs/6.4/) · [SwiftPM initialization issue](https://github.com/swiftlang/swift-package-manager/issues/10561)
+Receive desktop notifications when an email
+matches your natural-language rules.
 
-The offline tests use synthetic messages, fake credential storage, and mocked HTTP responses. See the [architecture](docs/ARCHITECTURE.md) and [roadmap](docs/ROADMAP.md) for provider boundaries and remaining work.
+<p align="center">
+  <img src="assets/screenshots/notification.png"
+       width="450" alt="PingMe Notification">
+</p>
 
-### Local Ollama evaluation
+## Privacy and security
 
-Use a trusted local Ollama instance with cloud features disabled and a chat model you have already installed. From the repository root:
+Credentials stay in macOS Keychain. Settings, rules, scan state, and Activity live in `~/Library/Application Support/PingMe`. Evidence retention is opt-in. You can hide subject and rule-name previews in native notifications. Ollama is restricted to loopback, OpenAI requires explicit consent, and provider failures never trigger cloud fallback. [Privacy and data flows](PRIVACY.md) · [Security and reporting](SECURITY.md)
 
-```sh
-./scripts/evaluate.sh qwen2.5:3b
-```
+## Troubleshooting
 
-The script uses `swiftc` and the active Apple Command Line Tools or Xcode toolchain. It does not require SwiftPM, `Testing.framework`, or full Xcode. Set `PINGME_EVAL_OLLAMA_ADDRESS` if your loopback server uses a different address or port. It defaults to `http://127.0.0.1:11434`. The evaluator sends only the repository's synthetic cases and never installs or downloads models.
+| Symptom                                             | What to check                                                                                                                                                                                                                                                                                                        |
+| --------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The app reports **Submitted** but no banner appears | Quit all running copies and launch from **Applications**. Check the alert style for PingMe in **System Settings → Notifications** and whether Focus silences it. Run **Send Test Notification** in PingMe Settings. Submission confirms macOS accepted the request. A visible banner depends on system presentation. |
+| Keychain prompts after rebuilding                   | Local rebuilds change the ad hoc signature. macOS may ask again whether PingMe can access existing items. Verify you launched the expected build before approving access. The installer leaves Keychain items in place.                                                                                              |
+| Gmail stops connecting                              | Check that the desktop client, Gmail API, and test-user configuration are correct. If authorization expired or was revoked, disconnect and reconnect.                                                                                                                                                                |
+| Ollama connection or model test fails               | Start your trusted local Ollama server, confirm its loopback address, install a compatible local model, and refresh the model list.                                                                                                                                                                                  |
+| SwiftPM cannot load `Testing`                       | Follow the [Command Line Tools test instructions](CONTRIBUTING.md#run-tests).                                                                                                                                                                                                                                        |
 
-The default suite is the unchanged 10-case baseline. Set `PINGME_EVAL_DATASET=expanded` for 50 further cases or `PINGME_EVAL_DATASET=holdout` for 15 separate cases. Keep holdout results separate when tuning the prompt. Set `PINGME_EVAL_TRACE=1` to print JSON-escaped raw replies for these synthetic cases. Normal runs print only expected and actual rule labels plus any validation or provider error.
+## Known limitations
 
-Batch is the default. Run each model and strategy against the same dataset to compare them:
+- Classification quality varies by model and rule. Relevant messages can be missed, and a real excerpt can still be irrelevant to the rule.
+- A provider can accept a notification and then time out before PingMe records acceptance. A retry can deliver a duplicate.
+- Apple Silicon was verified on the development Mac. macOS 14 runtime and Intel compatibility remain unverified. Optional paid workflows were not fully live-tested.
+- v0.1.0 is a local source build with ad hoc signing. Developer ID signing, notarization, and prebuilt distribution are outside this release.
 
-```sh
-for model in qwen2.5:3b qwen2.5:7b; do
-  for strategy in batch independent; do
-    PINGME_EVAL_STRATEGY="$strategy" ./scripts/evaluate.sh "$model"
-  done
-done
-```
+## Contribute
 
-Independent mode submits one request per enabled rule and awaits each reply before the next request. Both evaluation strategies use the same evidence-only prompt clarification for comparison. The app keeps its existing production prompt and batch behavior.
+See [CONTRIBUTING.md](CONTRIBUTING.md) for build and test commands and provider extension points. Start with the [architecture](docs/ARCHITECTURE.md), [roadmap](docs/ROADMAP.md), or [changelog](CHANGELOG.md).
 
-The report includes the case count, rule-level true and false positives and negatives, precision, recall, F1, invalid responses, provider failures, average inference latency, total inference requests, average latency per email and rule, and total evaluation duration. Metric pairs use enabled rules only. Invalid responses and provider failures count missed expected matches as false negatives. A partially valid response receives credit for its verified matches and known negatives. Unresolved rules receive no true-negative credit. Average latency is wall-clock time for completed classifications, including Ollama's model preflight and any retry. It excludes provider failures and compilation. The inference request count includes each `/api/chat` attempt, including schema fallbacks, and excludes model preflights. Per-email latency includes all attempts, and per-rule latency divides that time by the number of enabled rule/email pairs. Batch per-rule latency is therefore amortized. Mismatches show expected and actual rule names. Failed requests show an error in place of a prediction.
+## License
 
-## Legacy command-line prototype
-
-The original Python watcher is preserved for reference. It runs independently and uses its own settings, plaintext token file, and scan history. The macOS app does not read or migrate its files.
-
-### Set up
-
-1. On a Mac with Python 3.10 or newer, run these commands from this folder.
-
-   ```sh
-   python3 -m venv .venv
-   source .venv/bin/activate
-   python -m pip install -r requirements.txt
-   ```
-
-2. Follow the [Gmail Python quickstart](https://developers.google.com/workspace/gmail/api/quickstart/python) to enable the Gmail API and create a **Desktop app** OAuth client. If the Google OAuth app is in testing mode, add your Gmail address as a test user. Save the downloaded client file here as `credentials.json`. PingMe opens Google's sign-in page on the first run and requests read-only Gmail access.
-3. Set `OPENAI_API_KEY` in your shell. The default model is `gpt-5-mini`. You can set `OPENAI_MODEL` to another model that supports Structured Outputs. [OpenAI Structured Outputs](https://developers.openai.com/api/docs/guides/structured-outputs)
-4. To enable SMS, set the four variables below using your Twilio credentials, SMS-capable Twilio number, and your own phone number in international format. With a trial account, you may need to verify the recipient in Twilio. [Twilio SMS quickstart](https://www.twilio.com/docs/messaging/quickstart)
-
-   ```sh
-   export TWILIO_ACCOUNT_SID='your-account-sid'
-   export TWILIO_AUTH_TOKEN='your-auth-token'
-   export TWILIO_FROM='+15551234567'
-   export PINGME_SMS_TO='+15557654321'
-   ```
-
-   You can save the export statements locally in `.env` and load them with `source .env` before running PingMe. Keep the credentials and tokens private.
-
-### Run
-
-```sh
-python pingme.py --once
-python pingme.py
-```
-
-The first command runs one scan and can send alerts. The second keeps watching until you stop it with Ctrl+C. By default, PingMe checks about once a minute and looks back 10 minutes on the first scan for an account. You can adjust these with `--interval` (seconds) and `--lookback` (minutes). Keep the process running and the Mac awake for timely alerts. If a desktop alert does not appear, check macOS notification settings for Script Editor, which is the sender used by `osascript`.
-
-Copy the public starter `rules.json` to the ignored `rules.local.json`, edit the copy, and run the prototype with `--rules rules.local.json`. Restart it after changing rules. Rule changes apply to emails PingMe has yet to classify. To test a rule, send a new sample email to your Gmail account, leave it in your inbox, and run `python pingme.py --once`.
-
-### Email data and delivery
-
-PingMe sends the subject, sender, and up to 12,000 characters of body text from each scanned email to the OpenAI API for classification. It does not send attachments to the model or include email contents in SMS. OpenAI and Twilio usage can incur charges.
-
-PingMe stores the Gmail OAuth token, processed message IDs, and pending notification data locally in `.pingme/`. It records successful submissions per alert channel to avoid repeats during regular scans and retries failures on subsequent scans. A crash or network timeout after a provider accepts a request can result in a duplicate. SMS submission to Twilio does not confirm carrier delivery.
+[MIT](LICENSE) · An open-source project by Doko Technologies.
