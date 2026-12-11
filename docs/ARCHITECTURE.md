@@ -17,7 +17,6 @@ The current app uses Gmail, Ollama or OpenAI, macOS notifications, and optional 
 | [mac/Storage](../mac/Storage) | Keychain access, configuration migration, and atomic local preferences and scan state. |
 | [Tests](../Tests) | Synthetic core and adapter tests. |
 | [mac/build.sh](../mac/build.sh) and [.github/workflows/macos.yml](../.github/workflows/macos.yml) | Development bundle build and credential-free macOS CI checks. |
-| [pingme.py](../pingme.py) and [requirements.txt](../requirements.txt) | Independent legacy CLI retained for reference. It keeps a separate plaintext token file and control flow. |
 
 ## Provider interfaces and scan behavior
 
@@ -66,6 +65,6 @@ With Swift 6 or newer, run `xcrun swift test --build-system native --disable-xct
 
 - OAuth downloads, refresh and access tokens, API keys, local environment files, Keychain exports, signing private keys, and notarization credentials.
 - PingMe Application Support copies, personal rules, real email fixtures, logs, crash dumps, screenshots with private data, and local databases or sidecars.
-- Compiled bundles and packaging outputs, SwiftPM and Xcode caches, Finder metadata, and legacy CLI caches.
+- Compiled bundles and packaging outputs, SwiftPM and Xcode caches, Finder metadata.
 
 The [.gitignore](../.gitignore) covers common paths and filename patterns. The public `rules.json` contains starter examples. Use synthetic data in tests and review staged files for credential formats before publication. Ignore rules cannot remove material already added to Git history.

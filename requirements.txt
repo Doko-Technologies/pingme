@@ -1,4 +1,0 @@
-google-api-python-client>=2,<3
-google-auth-oauthlib>=1,<2
-openai>=2,<3
-twilio>=9,<10

@@ -8,7 +8,7 @@ let package = Package(
     targets: [
         .target(name: "PingMeCore"),
         .executableTarget(name: "PingMe", dependencies: ["PingMeCore"], path: "mac",
-                          exclude: ["Info.plist", "build.sh"]),
+                          exclude: ["Info.plist", "build.sh", "install.sh"]),
         .target(name: "PingMeEvaluation", dependencies: ["PingMeCore"], path: "scripts",
                 exclude: ["Evaluate.swift", "evaluate.sh"]),
         .testTarget(name: "PingMeCoreTests", dependencies: ["PingMeCore", "PingMeEvaluation"]),

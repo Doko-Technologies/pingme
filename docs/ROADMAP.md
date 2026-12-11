@@ -26,9 +26,10 @@ Implemented The Ping from the approved SVG master. The sidebar uses the full-col
 
 The source and local Git history review found no non-placeholder credential matches. Provider sessions reject redirects and apply resource timeouts. Monitoring records accepted deliveries before honoring cancellation and pauses classification when the active delivery backlog reaches its safety limit. Evidence cleanup attempts each inbox independently and retries on launch when retention is off. The offline suite passes 47 tests, including four regressions from this review.
 
-## Before public preview
+## Phase 6 — v0.1.0 open-source release preparation
 
-- Run the manual workflow on macOS 14 on Apple Silicon. Cover first launch, Keychain prompts, Gmail consent and reconnect, local Ollama, rule editing and testing, notification permissions and previews, login items, menu bar controls, and install and upgrade paths.
-- Confirm Activity retention and account data removal expectations. A provider that accepts a message without returning a response leaves delivery uncertain and a later retry may duplicate it.
-- Expand Gmail MIME and OAuth callback fixtures. Review the legacy CLI support path and public starter examples.
-- The repository includes the MIT license. Check hosted CI on the exact release commit. Apply Developer ID signing, hardened runtime, notarization, and stapling before distributing downloadable builds.
+The native Swift app is the supported implementation. The standalone Python prototype is retired from the current tree. The README, community templates, and security and privacy documentation are ready for maintainer review. The [draft release notes](RELEASE-v0.1.0.md) describe the source-only release. The development Mac verified live Gmail classification and notification presentation after launching the installed app from Applications.
+
+Before publishing, confirm the MIT attribution and artwork provenance, enable and check GitHub private vulnerability reporting, replace screenshot placeholders with sanitized captures when available, and check hosted CI on the exact release commit.
+
+Follow-up compatibility checks include macOS 14 runtime, Intel hardware, and optional paid provider workflows. Developer ID signing and notarization can be revisited if the project plans downloadable builds.
